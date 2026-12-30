@@ -58,23 +58,22 @@ function overview() {
         sCurve(p))),
     h('section', { class: 'card' }, h('header', {}, h('h2', {}, '단계별 진행 현황')), phaseTable(p.phases, p.tasks)),
     h('div', { class: 'three' },
-      taskBox('확인할 작업', check, (t) => (t.end ? `종료 ${t.end}` : '일정 없음'), (t) => left(t.end), '확인할 작업이 없습니다.', '', (t) => (['승인 요청', '반려'].includes(t.input) ? t.input : label(t))),
-      taskBox('지연 작업', lateTasks, (t) => (t.overdue ? `종료 ${t.end}` : `시작 ${t.start}`), (t) => (t.late ? `${t.late}일 늦음` : '오늘 시작'), '지연된 작업이 없습니다.', 'bad'),
-      taskBox('예정 작업', next, (t) => `${t.start} ~ ${t.end.slice(5)}`, (t) => `${num(t.start) - num(p.today)}일 뒤 시작`, '예정된 작업이 없습니다.')),
+      taskBox('확인할 작업', check, (t) => (t.end ? `${md(t.end)} 종료` : '일정 없음'), (t) => left(t.end), '확인할 작업 없음', '', (t) => (['승인 요청', '반려'].includes(t.input) ? t.input : label(t))),
+      taskBox('지연 작업', lateTasks, (t) => (t.overdue ? `${md(t.end)} 종료` : `${md(t.start)} 시작`), (t) => (t.late ? `${t.late}일 지연` : '오늘 시작'), '지연 작업 없음', 'bad'),
+      taskBox('예정 작업', next, (t) => `${md(t.start)} ~ ${md(t.end)}`, (t) => `${num(t.start) - num(p.today)}일 뒤`, '예정 작업 없음')),
   ];
 }
 
 const SHOWN = 5;
+function md(iso) { return iso.slice(5).replace('-', '.'); }
 function taskBox(title, list, date, remain, none, tone, why = label) {
   const box = h('section', { class: 'card taskbox' });
   const draw = () => {
     const all = state.more.has(title), rest = list.length - SHOWN;
     box.replaceChildren(h('header', {}, h('h2', {}, title), h('b', { class: list.length ? tone ?? '' : '' }, `${list.length}건`)),
       list.length ? h('ul', { class: 'list' }, (all ? list : list.slice(0, SHOWN)).map((t) => h('li', {},
-        h('div', { class: 'r' }, h('strong', {}, t.name), tag(why(t))),
-        h('div', { class: 'muted small' }, [t.phase, t.group, t.assignee || '담당 없음'].filter(Boolean).join(' · ')),
-        h('div', { class: 'r small' }, h('span', {}, date(t)), h('span', { class: tone ?? '' }, remain(t))),
-        p.columns.some((k) => t.extra[k]) && h('div', { class: 'muted small' }, p.columns.filter((k) => t.extra[k]).map((k) => `${k}: ${t.extra[k]}`).join(' · '))))) : h('p', { class: 'empty' }, none),
+        h('div', { class: 'r' }, h('strong', { class: 'one', title: t.name }, t.name), tag(why(t))),
+        h('div', { class: 'r small' }, h('span', { class: 'muted one', title: [t.phase, t.group, t.assignee || '담당 미지정'].filter(Boolean).join(' · ') }, [date(t), t.phase, t.assignee || '미지정'].join(' · ')), h('span', { class: tone ?? '' }, remain(t)))))) : h('p', { class: 'empty' }, none),
       rest > 0 ? h('button', { class: 'btn text more', 'aria-expanded': String(all), onclick: () => { state.more[all ? 'delete' : 'add'](title); draw(); } }, all ? '접기' : `나머지 ${rest}건 더 보기`) : '');
   };
   draw();

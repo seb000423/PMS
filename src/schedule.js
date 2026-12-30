@@ -89,12 +89,12 @@ export function compute(model, todaySerial) {
   if (actual >= 1) status = '완료';
   else if (overdue || slip > 0) {
     status = '지연';
-    if (overdue) reasons.push(`종료일이 지난 작업 ${overdue}건`);
-    if (slip > 0) reasons.push(`완료 예정일이 마감을 ${slip}일 넘김`);
+    if (overdue) reasons.push(`종료일 경과 ${overdue}건`);
+    if (slip > 0) reasons.push(`마감 ${slip}일 초과 예상`);
   } else if (counts['지연'] || actual < plan - 0.1) {
     status = '주의';
-    if (counts['지연']) reasons.push(`시작이 늦은 작업 ${counts['지연']}건`);
-    if (actual < plan - 0.1) reasons.push(`진행률이 계획보다 ${Math.round((plan - actual) * 100)}%p 낮음`);
+    if (counts['지연']) reasons.push(`시작 지연 ${counts['지연']}건`);
+    if (actual < plan - 0.1) reasons.push(`계획 대비 -${Math.round((plan - actual) * 100)}%p`);
   } else status = now < model.start ? '시작 전' : '정상';
 
   // S-커브: 계획은 처음 일정대로, 실적은 작업의 시작일~완료일에 작업량을 고르게 나눠 쌓은 값이다.
