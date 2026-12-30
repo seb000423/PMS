@@ -1,4 +1,4 @@
-import { h, api, dialog, pct, tag } from './common.js';
+import { h, api, dialog, pct, tag, bare } from './common.js';
 
 /** project가 있으면 업데이트, 없으면 새 프로젝트 등록 */
 export function openUpload({ project, onDone, file: first }) {
@@ -18,7 +18,7 @@ export function openUpload({ project, onDone, file: first }) {
         ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) check(e.dataTransfer.files[0]); } },
         input, h('strong', {}, '간트차트 엑셀 파일을 여기에 놓거나 눌러서 고르세요'), h('span', { class: 'muted' }, '.xlsx 파일, 4MB까지'));
       area.replaceChildren(...[error && h('p', { class: 'error', role: 'alert' }, error), drop,
-        h('p', { class: 'muted small' }, project ? '바뀌는 내용을 먼저 보여드리고, 확인을 누르면 반영합니다.' : ['양식이 없으면 ', h('a', { href: '/api/template' }, '간트차트 양식을 내려받아'), ' 프로젝트명, 시작일, 마감일을 채워 주세요.'])].filter(Boolean));
+        !project && h('p', { class: 'muted small' }, ['양식이 없으면 ', h('a', { href: '/api/template' }, '간트차트 양식을 내려받아'), ' 프로젝트명, 시작일, 마감일을 채워 주세요.'])].filter(Boolean));
       foot.replaceChildren(cancel());
     }
 
@@ -45,7 +45,7 @@ export function openUpload({ project, onDone, file: first }) {
           h('div', {}, '전체 상태', h('b', {}, tag(s.status)))),
         project ? (none ? h('p', { class: 'empty' }, '지금 내용과 같아서 반영할 것이 없습니다.') : changeList(r.diff))
           : h('p', { class: 'muted' }, `${s.phases.join(', ')} · 작업 ${s.tasks}건`),
-        r.warnings.length > 0 && h('div', { class: 'notice' }, h('strong', {}, '확인해 주세요'), h('ul', {}, r.warnings.map((w) => h('li', {}, w)))), err].filter(Boolean));
+        r.warnings.length > 0 && h('div', { class: 'notice' }, h('strong', {}, '확인해 주세요'), h('ul', {}, r.warnings.map((w) => h('li', {}, bare(w))))), err].filter(Boolean));
       foot.replaceChildren(cancel(), h('button', { class: 'btn', type: 'button', onclick: () => choose() }, '다른 파일 고르기'), ok);
     }
     if (first) check(first); else choose();
@@ -54,12 +54,12 @@ export function openUpload({ project, onDone, file: first }) {
 
 export function changeList(d) {
   const part = (title, items) => items.length > 0 && [h('h3', {}, title), ...items];
-  const fields = (list) => list.map((f, i) => [i > 0 && ', ', `${f.label} `, h('span', { class: 'muted' }, `${f.from} → `), h('strong', {}, f.to)]);
+  const fields = (list) => list.map((f, i) => [i > 0 && ', ', `${f.label} `, h('span', { class: 'muted' }, `${bare(f.from)} → `), h('strong', {}, bare(f.to))]);
   return h('div', { class: 'changes' },
     part('프로젝트 정보', d.project.map((f) => h('div', {}, fields([f])))),
-    part(`바뀐 작업 ${d.changed.length}건`, d.changed.map((c) => h('div', {}, c.key, h('br'), fields(c.fields)))),
-    part(`새 작업 ${d.added.length}건`, d.added.map((k) => h('div', {}, k))),
-    part(`없어진 작업 ${d.removed.length}건`, d.removed.map((k) => h('div', {}, k))),
+    part(`바뀐 작업 ${d.changed.length}건`, d.changed.map((c) => h('div', {}, bare(c.key), h('br'), fields(c.fields)))),
+    part(`새 작업 ${d.added.length}건`, d.added.map((k) => h('div', {}, bare(k)))),
+    part(`없어진 작업 ${d.removed.length}건`, d.removed.map((k) => h('div', {}, bare(k)))),
     d.columns?.added.length > 0 && h('div', {}, `새 열: ${d.columns.added.join(', ')}`),
     d.columns?.removed.length > 0 && h('div', {}, `없어진 열: ${d.columns.removed.join(', ')}`),
     d.order && h('div', {}, '작업 순서나 단계 구분이 바뀌었습니다.'),

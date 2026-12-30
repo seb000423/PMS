@@ -1,4 +1,4 @@
-import { h, api, shell, failed, pct, tag, num, dday } from './common.js';
+import { h, api, shell, failed, pct, tag, num, dday, tidy } from './common.js';
 import { openUpload } from './upload.js';
 
 const { main } = await shell({ current: 'dashboard' });
@@ -6,6 +6,7 @@ const ORDER = ['지연', '주의', '정상', '시작 전', '완료'];
 let filter = null, query = '';
 try {
   const { projects } = await api('GET', '/api/projects');
+  projects.forEach(tidy);
   projects.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.daysLeft - b.daysLeft);
   render(projects);
 } catch (e) { failed(main, e); }
@@ -30,14 +31,15 @@ function render(all) {
 
   function draw() {
     const n = (s) => all.filter((p) => p.status === s).length;
-    const card = (key, name, count, note) => h('button', { class: 'card kpi', 'aria-pressed': String(filter === key), onclick: () => { filter = filter === key ? null : key; draw(); } },
+    const share = (v) => `전체의 ${pct(v / all.length)}`;
+    const card = (key, name, count, note) => h('button', { class: 'kpi', 'aria-pressed': String(filter === key), onclick: () => { filter = filter === key ? null : key; draw(); } },
       h('span', { class: 'label' }, name), h('span', { class: 'num' }, String(count), h('small', {}, '개')), h('span', { class: 'note' }, note));
     kpis.replaceChildren(
       card(null, '전체 프로젝트', all.length, `평균 진행률 ${pct(all.reduce((a, p) => a + p.actual, 0) / all.length)}`),
-      card('지연', '지연', n('지연'), '기한이 지났거나 마감을 넘길 예정'),
-      card('주의', '주의', n('주의'), '시작이 늦거나 계획보다 느림'),
+      card('지연', '지연', n('지연'), share(n('지연'))),
+      card('주의', '주의', n('주의'), share(n('주의'))),
       card('진행', '정상 · 시작 전', n('정상') + n('시작 전'), `정상 ${n('정상')}개, 시작 전 ${n('시작 전')}개`),
-      card('완료', '완료', n('완료'), '모든 작업이 끝남'));
+      card('완료', '완료', n('완료'), share(n('완료'))));
     const list = all.filter((p) => (!filter || p.status === filter || (filter === '진행' && ['정상', '시작 전'].includes(p.status))) && p.name.toLowerCase().includes(query));
     board.replaceChildren(...(list.length ? list.map(projectCard) : [h('p', { class: 'card empty' }, '조건에 맞는 프로젝트가 없습니다.')]));
   }
@@ -50,11 +52,11 @@ function projectCard(p) {
   return h('article', { class: 'card project' },
     h('div', { class: 'title' }, h('h2', {}, h('a', { href: `/projects/${p.id}` }, p.name)), tag(p.status)),
     h('p', { class: 'muted' }, p.reasons.length ? p.reasons.join(', ') : p.status === '완료' ? '모든 작업이 끝났습니다' : now ? `${now.name} 단계` : '일정이 있는 작업이 없습니다'),
-    h('p', { class: 'big' }, h('strong', {}, pct(p.actual)), h('span', { class: 'muted' }, `계획 ${pct(p.plan)} · 작업 ${total}건 기준`)),
+    h('p', { class: 'big' }, h('strong', {}, pct(p.actual)), h('span', { class: 'muted' }, `계획 ${pct(p.plan)} · 작업 ${total}건`)),
     h('div', { class: 'stackbar', role: 'img', 'aria-label': parts.map(([n, , v]) => `${n} ${v}건`).join(', ') }, parts.filter(([, , n]) => n).map(([, k, n]) => h('i', { class: k, style: { flex: `${n} 0 0` } }))),
     h('div', { class: 'key' }, parts.map(([n, k, v]) => h('span', {}, h('i', { class: k }), `${n} ${v}`))),
     h('div', { class: 'span' },
-      h('p', { class: 'muted' }, `계획 일정 ${p.start} ~ ${p.deadline} · ${days}일 중 ${passed}일 지남 (${pct(passed / days)})`),
+      h('p', { class: 'muted' }, `${p.start} ~ ${p.deadline} · 기간 ${pct(passed / days)} 지남`),
       h('div', { class: 'timebar' }, h('i', { style: { width: `${(passed / days) * 100}%` } })),
       h('p', {}, `완료 예정일 ${p.expectedEnd ?? '없음'}`, p.status !== '완료' && ` · 마감까지 ${dday(p.daysLeft)}`)),
     h('span', { class: 'go', 'aria-hidden': 'true' }, '프로젝트 보기'));

@@ -1,4 +1,4 @@
-import { h, api, shell, failed, dialog, pct, tag, label, barClass, meter, num, dday, when, monthRow } from './common.js';
+import { h, api, shell, failed, dialog, pct, tag, label, barClass, meter, num, dday, when, monthRow, tidy } from './common.js';
 import { openUpload, changeList, changeText } from './upload.js';
 import { sCurve, donut } from './charts.js';
 
@@ -10,7 +10,7 @@ addEventListener('hashchange', () => { if (p) render(); });
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { if (e.defaultPrevented) return; e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f && p && !document.querySelector('dialog')) update(f); });
 
-async function load() { try { p = await api('GET', `/api/projects/${id}`); render(); } catch (e) { failed(main, e); } }
+async function load() { try { p = tidy(await api('GET', `/api/projects/${id}`)); render(); } catch (e) { failed(main, e); } }
 function update(file) { openUpload({ project: p, file, onDone: load }); }
 
 function render() {
@@ -20,17 +20,20 @@ function render() {
   main.replaceChildren(
     h('div', { class: 'top' },
       h('div', {}, h('div', { class: 'title' }, h('h1', {}, p.name), tag(p.status)),
-        h('p', { class: 'sub' }, `${p.start} ~ ${p.deadline} · 마지막 업데이트 ${when(up.at)}, ${up.user}`)),
+        h('p', { class: 'sub' }, `${p.start} ~ ${p.deadline} · 업데이트 ${when(up.at)}, ${up.user}`, p.fixedDate && ` · 기준일 ${p.today} 고정`,
+          p.warnings.length > 0 && [' · ', h('button', { class: 'linkish', onclick: showWarnings }, `엑셀 확인 필요 ${p.warnings.length}건`)])),
       h('div', { class: 'actions' },
         h('a', { class: 'btn', href: `/api/projects/${id}/file` }, '지금 엑셀 받기'), h('button', { class: 'btn primary', onclick: () => update() }, '엑셀로 업데이트'))),
     h('div', { class: 'stack' },
-      p.fixedDate && h('p', { class: 'notice' }, `엑셀의 기준일이 ${p.today}로 고정되어 있어 오늘이 아니라 그날 기준으로 보여드립니다.`),
-      view === 'overview' && p.warnings.length > 0 && h('div', { class: 'notice' }, h('strong', {}, '엑셀에서 확인할 곳'), h('ul', {}, p.warnings.map((w) => h('li', {}, w)))),
       { overview, schedule, people, history }[view]()));
 }
 
+function showWarnings() {
+  dialog('엑셀 확인 필요', (box, close) => box.append(h('h2', {}, '엑셀 확인 필요'), h('ul', { class: 'plain' }, p.warnings.map((w) => h('li', {}, w))), h('footer', {}, h('button', { class: 'btn', onclick: close }, '닫기'))));
+}
+
 function kpi(name, value, unit, note, tone, isDate) {
-  return h('div', { class: 'card kpi' }, h('span', { class: 'label' }, name), h('span', { class: `num ${isDate ? 'date' : ''}` }, value, unit && h('small', {}, unit)), h('span', { class: `note ${tone ?? ''}` }, note));
+  return h('div', { class: 'kpi' }, h('span', { class: 'label' }, name), h('span', { class: `num ${isDate ? 'date' : ''}` }, value, unit && h('small', {}, unit)), h('span', { class: `note ${tone ?? ''}` }, note));
 }
 const left = (end) => (end ? dday(num(end) - num(p.today)) : '-');
 
@@ -42,7 +45,6 @@ function overview() {
   const check = p.tasks.filter((t) => t.state !== '완료' && (['승인 요청', '반려'].includes(t.input) || ['입력 확인', '일정 없음'].includes(t.state) || soon(t)));
   const lateTasks = p.tasks.filter((t) => t.state === '지연').sort((x, y) => y.late - x.late);
   const next = p.tasks.filter((t) => t.state === '예정').sort((x, y) => num(x.start) - num(y.start));
-  const points = Math.round(p.plan * 100), real = Math.round(p.actual * 100);
   return [
     h('div', { class: 'kpis' },
       kpi('실제 진행률', pct(p.actual), '', `계획 ${pct(p.plan)}${gap ? `보다 ${Math.abs(gap)}%p ${gap > 0 ? '빠름' : '느림'}` : '와 같음'}`, gap < 0 ? 'bad' : gap > 0 ? 'good' : ''),
@@ -52,23 +54,22 @@ function overview() {
       kpi('마감까지', dday(p.daysLeft), '', `기간 ${pct(passed)} 지남`, p.daysLeft < 0 && p.status !== '완료' ? 'bad' : '')),
     h('div', { class: 'charts flip' },
       h('section', { class: 'card' }, h('header', {}, h('h2', {}, '상태별 작업')), donut(c)),
-      h('section', { class: 'card' }, h('header', {}, h('h2', {}, '계획과 실제 진행률 비교'), h('div', { class: 'key' }, h('span', {}, h('i', { class: 'lineplan' }), '계획'), h('span', {}, h('i', { class: 'lineact' }), '실제'))),
-        h('p', { class: 'say' }, `계획대로라면 오늘까지 ${points}%를 끝냈어야 하고, 실제로는 ${real}%를 끝냈습니다.`),
-        sCurve(p), h('p', { class: 'muted small' }, '실제 선이 계획 선보다 아래에 있으면 일정이 늦고, 위에 있으면 빠릅니다.'))),
-    h('section', { class: 'card' }, h('header', {}, h('h2', {}, '단계별 진행 현황'), h('span', { class: 'muted small' }, '단계를 누르면 세부 작업이 나옵니다')), phaseTable(p.phases, p.tasks)),
+      h('section', { class: 'card' }, h('header', {}, h('h2', {}, '계획 대비 진행률'), h('div', { class: 'key' }, h('span', {}, h('i', { class: 'lineplan' }), '계획 ', h('b', {}, pct(p.plan))), h('span', {}, h('i', { class: 'lineact' }), '실제 ', h('b', {}, pct(p.actual))))),
+        sCurve(p))),
+    h('section', { class: 'card' }, h('header', {}, h('h2', {}, '단계별 진행 현황')), phaseTable(p.phases, p.tasks)),
     h('div', { class: 'three' },
-      taskBox('확인할 작업', '승인 요청, 반려, 7일 안에 끝나는 작업', check, (t) => (t.end ? `종료 ${t.end}` : '일정 없음'), (t) => left(t.end), '확인할 작업이 없습니다.', '', (t) => (['승인 요청', '반려'].includes(t.input) ? t.input : label(t))),
-      taskBox('지연 작업', '종료일이 지났거나 시작이 늦은 작업', lateTasks, (t) => (t.overdue ? `종료 ${t.end}` : `시작 ${t.start}`), (t) => (t.late ? `${t.late}일 늦음` : '오늘 시작'), '지연된 작업이 없습니다.', 'bad'),
-      taskBox('예정 작업', '아직 시작 전인 작업, 시작일 순서', next, (t) => `${t.start} ~ ${t.end.slice(5)}`, (t) => `${num(t.start) - num(p.today)}일 뒤 시작`, '예정된 작업이 없습니다.')),
+      taskBox('확인할 작업', check, (t) => (t.end ? `종료 ${t.end}` : '일정 없음'), (t) => left(t.end), '확인할 작업이 없습니다.', '', (t) => (['승인 요청', '반려'].includes(t.input) ? t.input : label(t))),
+      taskBox('지연 작업', lateTasks, (t) => (t.overdue ? `종료 ${t.end}` : `시작 ${t.start}`), (t) => (t.late ? `${t.late}일 늦음` : '오늘 시작'), '지연된 작업이 없습니다.', 'bad'),
+      taskBox('예정 작업', next, (t) => `${t.start} ~ ${t.end.slice(5)}`, (t) => `${num(t.start) - num(p.today)}일 뒤 시작`, '예정된 작업이 없습니다.')),
   ];
 }
 
 const SHOWN = 5;
-function taskBox(title, note, list, date, remain, none, tone, why = label) {
+function taskBox(title, list, date, remain, none, tone, why = label) {
   const box = h('section', { class: 'card taskbox' });
   const draw = () => {
     const all = state.more.has(title), rest = list.length - SHOWN;
-    box.replaceChildren(h('header', {}, h('h2', {}, title), h('b', { class: list.length ? tone ?? '' : '' }, `${list.length}건`)), h('p', { class: 'muted small' }, note),
+    box.replaceChildren(h('header', {}, h('h2', {}, title), h('b', { class: list.length ? tone ?? '' : '' }, `${list.length}건`)),
       list.length ? h('ul', { class: 'list' }, (all ? list : list.slice(0, SHOWN)).map((t) => h('li', {},
         h('div', { class: 'r' }, h('strong', {}, t.name), tag(why(t))),
         h('div', { class: 'muted small' }, [t.phase, t.group, t.assignee || '담당 없음'].filter(Boolean).join(' · ')),
@@ -137,7 +138,7 @@ function schedule() {
   return h('section', { class: 'card' }, h('header', {}, h('div', { class: 'filters' },
     h('input', { type: 'search', placeholder: '작업 찾기', 'aria-label': '작업 찾기', value: state.q, oninput: (e) => { state.q = e.target.value.trim().toLowerCase(); draw(); } }),
     select('상태', 'status', ['예정', '진행 중', '승인 요청', '반려', '지연', '완료']), select('담당', 'who', [...p.people, '없음'])),
-  h('div', { class: 'key' }, h('span', {}, h('i', { class: 'v' }), '마감일'), h('span', {}, h('i', { class: 'dash' }), '오늘'), h('span', {}, '진한 부분이 진행률'))), body);
+  h('div', { class: 'key' }, h('span', {}, h('i', { class: 'v' }), '마감일'), h('span', {}, h('i', { class: 'dash' }), '오늘'))), body);
 }
 
 function people() {

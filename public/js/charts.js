@@ -16,7 +16,6 @@ export function sCurve(p) {
       months(from, to).filter((m) => x(m.at) < W - 50).map((m) => h('text', { x: x(m.at), y: H - 6 }, W < 500 ? `${m.month}월` : m.text)),
       h('line', { x1: x(due), x2: x(due), y1: T, y2: y(0), stroke: '#262521', 'stroke-width': 1.5 }), h('text', { x: x(due) - 5, y: 13, 'text-anchor': 'end' }, '마감일'),
       today >= from && today <= to && [h('line', { x1: x(today), x2: x(today), y1: T, y2: y(0), stroke: '#b5532f', 'stroke-dasharray': '3 3' }), h('text', { x: x(today) + 4, y: 13 }, '오늘')],
-      act.length > 1 && h('path', { d: `${path(act, 'actual')}L${x(last.d)} ${y(0)}L${x(act[0].d)} ${y(0)}Z`, fill: '#d2714e', 'fill-opacity': .12 }),
       h('path', { d: path(pts, 'plan'), fill: 'none', stroke: '#8a867a', 'stroke-width': 2, 'stroke-dasharray': '5 4' }),
       act.length > 1 && h('path', { d: path(act, 'actual'), fill: 'none', stroke: '#d2714e', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }),
       last && h('circle', { cx: x(last.d), cy: y(last.actual), r: 4.5, fill: '#d2714e', stroke: '#fff', 'stroke-width': 2 }));
@@ -46,10 +45,10 @@ export function donut(counts) {
   let at = 0;
   return h('div', { class: 'donut' },
     h('svg', { viewBox: '0 0 168 168', role: 'img', 'aria-label': items.map(([k, v]) => `${k} ${v}건`).join(', ') },
-      h('circle', { cx: 84, cy: 84, r, fill: 'none', stroke: '#eeeeeb', 'stroke-width': 24 }),
+      h('circle', { cx: 84, cy: 84, r, fill: 'none', stroke: '#eeeeeb', 'stroke-width': 18 }),
       live.map(([k, v]) => {
         const len = (v / total) * c, gap = live.length > 1 ? 2 : 0;
-        const el = h('circle', { cx: 84, cy: 84, r, fill: 'none', 'stroke-width': 24, 'stroke-dasharray': `${Math.max(1, len - gap)} ${c}`, 'stroke-dashoffset': -at, transform: 'rotate(-90 84 84)', style: { stroke: COLORS[k] } });
+        const el = h('circle', { cx: 84, cy: 84, r, fill: 'none', 'stroke-width': 18, 'stroke-dasharray': `${Math.max(1, len - gap)} ${c}`, 'stroke-dashoffset': -at, transform: 'rotate(-90 84 84)', style: { stroke: COLORS[k] } });
         const title = document.createElementNS('http://www.w3.org/2000/svg', 'title'); title.textContent = `${k} ${v}건`; el.append(title);
         at += len; return el;
       }),

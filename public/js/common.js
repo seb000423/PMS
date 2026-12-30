@@ -10,6 +10,17 @@ export function h(tag, props = {}, ...kids) {
   el.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
   return el;
 }
+/** 화면에서는 양식의 자리 표시용 대괄호를 뺀다. 엑셀과 저장된 값은 그대로 둔다. */
+export const bare = (s) => (typeof s === 'string' ? s.replace(/\[([^[\]]*)\]/g, '$1') : s);
+export function tidy(p) {
+  for (const t of p.tasks) {
+    for (const k of ['name', 'group', 'phase', 'criteria', 'output', 'assignee']) t[k] = bare(t[k]);
+    for (const k in t.extra) t.extra[k] = bare(t.extra[k]);
+  }
+  for (const f of p.phases) { f.name = bare(f.name); for (const g of f.groups) g.name = bare(g.name); }
+  p.people = p.people?.map(bare); p.warnings = p.warnings.map(bare);
+  return p;
+}
 export const $ = (s, root = document) => root.querySelector(s);
 
 export async function api(method, path, body, headers = {}) {
