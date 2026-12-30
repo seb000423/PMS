@@ -62,9 +62,9 @@ function phaseTable(list) {
 }
 function taskTable(list, none) {
   if (!list.length) return h('p', { class: 'empty' }, none);
-  return h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['단계', '작업', '담당', '종료일', '상태', '남은 기간', '완료 기준'].map((t) => h('th', {}, t)))),
+  return h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['단계', '작업', '담당', '종료일', '상태', '남은 기간', '완료 기준', ...p.columns].map((t) => h('th', {}, t)))),
     h('tbody', {}, list.map((t) => h('tr', {}, h('td', { class: 'nw' }, t.phase), h('td', {}, h('strong', {}, t.name), t.group && h('div', { class: 'muted small' }, t.group)), h('td', { class: 'nw' }, t.assignee || '-'), h('td', { class: 'nw' }, t.end ?? '-'), h('td', {}, tag(label(t))),
-      h('td', { class: 'nw' }, t.progress >= 1 ? '완료' : left(t.end)), h('td', {}, t.criteria || '-'))))));
+      h('td', { class: 'nw' }, t.progress >= 1 ? '완료' : left(t.end)), h('td', {}, t.criteria || '-'), p.columns.map((c) => h('td', {}, t.extra[c] ?? '-')))))));
 }
 
 function schedule() {

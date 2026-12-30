@@ -25,8 +25,23 @@ const text = (xml) =>
 
 export const colToNum = (letters) => [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
 
+/** 칸 서식 번호마다 날짜인지 백분율인지 알아낸다. */
+function formats(xml) {
+  const custom = {};
+  for (const m of xml.matchAll(/<numFmt\s([^>]*)>/g)) { const a = attrs(m[1]); custom[a.numFmtId] = a.formatCode ?? ''; }
+  const xfs = /<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/.exec(xml)?.[1] ?? '';
+  return [...xfs.matchAll(/<xf\s([^>]*)>/g)].map((m) => {
+    const id = Number(attrs(m[1]).numFmtId);
+    const code = (custom[id] ?? '').replace(/"[^"]*"|\\.|\[[^\]]*\]/g, '');
+    if ((id >= 14 && id <= 17) || id === 22 || (id >= 27 && id <= 36) || (id >= 50 && id <= 58) || /[yd]/i.test(code)) return 'date';
+    return id === 9 || id === 10 || code.includes('%') ? 'percent' : null;
+  });
+}
+
+const squash = (s) => s.replace(/\s+/g, '');
+
 class Sheet {
-  constructor(xml, strings) {
+  constructor(xml, strings, styles) {
     this.rows = new Map();
     for (const m of xml.matchAll(/<c\s([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       const a = attrs(m[1]);
@@ -46,17 +61,17 @@ class Sheet {
       if (value === null && !formula) continue;
       const row = Number(ref[2]);
       if (!this.rows.has(row)) this.rows.set(row, new Map());
-      this.rows.get(row).set(colToNum(ref[1]), { value, formula });
+      this.rows.get(row).set(colToNum(ref[1]), { value, formula, format: styles[Number(a.s ?? 0)] ?? null });
     }
     this.lastRow = Math.max(0, ...this.rows.keys());
   }
   cell(row, col) { return this.rows.get(row)?.get(col) ?? { value: null, formula: false }; }
-  /** 글자가 정확히 일치하는 첫 칸을 찾는다. */
+  /** 띄어쓰기와 줄바꿈을 빼고 글자가 일치하는 첫 칸을 찾는다. */
   find(label, maxRow = this.lastRow) {
     for (const row of [...this.rows.keys()].sort((a, b) => a - b)) {
       if (row > maxRow) break;
       for (const [col, c] of this.rows.get(row))
-        if (typeof c.value === 'string' && c.value.trim() === label) return { row, col };
+        if (typeof c.value === 'string' && squash(c.value) === squash(label)) return { row, col };
     }
     return null;
   }
@@ -68,7 +83,7 @@ export function readWorkbook(buffer) {
   try {
     files = unzipSync(new Uint8Array(buffer), {
       filter: (f) => {
-        if (!/^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|worksheets\/[^/]+\.xml)$/.test(f.name)) return false;
+        if (!/^xl\/(workbook\.xml|_rels\/workbook\.xml\.rels|sharedStrings\.xml|styles\.xml|worksheets\/[^/]+\.xml)$/.test(f.name)) return false;
         total += f.originalSize;
         if (total > MAX_UNPACKED) throw new XlsxError('엑셀 파일의 내용이 너무 큽니다. 간트차트 양식 파일이 맞는지 확인하세요.');
         return true;
@@ -89,6 +104,7 @@ export function readWorkbook(buffer) {
     rels[a.Id] = a.Target.replace(/^\/?(xl\/)?/, 'xl/');
   }
   const strings = [...get('xl/sharedStrings.xml').matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)].map((m) => text(m[1] ?? ''));
+  const styles = formats(get('xl/styles.xml'));
   const sheets = {};
   for (const m of wb.matchAll(/<sheet\s([^>]*)>/g)) {
     const a = attrs(m[1]);
@@ -96,6 +112,6 @@ export function readWorkbook(buffer) {
   }
   return {
     names: Object.keys(sheets),
-    sheet: (name) => (sheets[name] ? new Sheet(get(sheets[name]), strings) : null),
+    sheet: (name) => (sheets[name] ? new Sheet(get(sheets[name]), strings, styles) : null),
   };
 }

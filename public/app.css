@@ -83,7 +83,7 @@ button.kpi { cursor: pointer; font: inherit; } button.kpi:hover { border-color: 
 .tag::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--todo); }
 .tag.done { background: var(--done-bg); color: #265a8c; } .tag.done::before { background: var(--done); }
 .tag.run { background: var(--run-bg); color: #256a3b; } .tag.run::before { background: var(--run); }
-.tag.late { background: var(--late-bg); color: #a02720; } .tag.late::before { background: var(--late); border-radius: 1px; transform: rotate(45deg); }
+.tag.late { background: var(--late-bg); color: #a02720; } .tag.late::before { background: var(--late); }
 .tag.warn { background: var(--warn-bg); color: #7d5606; } .tag.warn::before { background: var(--warn); }
 
 .meter { display: block; position: relative; height: 8px; border-radius: 4px; background: #e8e8e5; min-width: 60px; }

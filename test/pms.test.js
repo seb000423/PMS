@@ -34,12 +34,37 @@ test('S-커브의 오늘 값은 진행률과 같고 계획은 100%로 끝난다'
   const seen = r.curve.filter((c) => c.actual !== null).map((c) => c.actual);
   assert.ok(seen.every((v, i) => !i || v >= seen[i - 1] - 1e-9));
 });
-test('담당 왼쪽에 열을 추가한 파일도 읽는다', () => {
+// 담당(F) 왼쪽에 열을 하나 넣고 F열에 값을 쓴다.
+const addColumn = (cells, added) => {
   const letters = (n) => (n > 26 ? String.fromCharCode(64 + Math.floor((n - 1) / 26)) : '') + String.fromCharCode(65 + ((n - 1) % 26));
   const number = (s) => [...s].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
-  const file = make({ ...head, F15: '담당자 2' }, (xml) => xml.replace(/<c r="([A-Z]+)(\d+)"/g, (_, c, r) => `<c r="${number(c) >= 6 ? letters(number(c) + 1) : c}${r}"`));
+  return make({ ...head, ...cells }, (xml) => xml.replace(/<c r="([A-Z]+)(\d+)"/g, (_, c, r) => `<c r="${number(c) >= 6 ? letters(number(c) + 1) : c}${r}"`)
+    .replace(/<row r="(\d+)"[^>]*>/g, (row, r) => row + (added[r] ? `<c r="F${r}" t="inlineStr"><is><t>${added[r]}</t></is></c>` : '')));
+};
+test('추가한 열은 제목과 값이 그대로 웹에 나오고, 열만 추가해도 변경으로 잡힌다', () => {
+  const file = addColumn({ F15: '담당자 2' }, { 13: '우선순위', 15: '높음' });
   const m = parseGantt(file);
   assert.equal(m.name, '시험 프로젝트'); assert.equal(m.rows[1].assignee, '담당자 2'); assert.equal(compute(m, parseDate('2026-12-30')).expectedEnd, '2027-04-07');
+  assert.deepEqual(m.columns, ['우선순위']); assert.deepEqual(m.rows[1].extra, { 우선순위: '높음' });
+  const d = diff(parseGantt(make({ ...head, F15: '담당자 2' })), m);
+  assert.deepEqual(d.columns, { added: ['우선순위'], removed: [] }); assert.deepEqual(d.changed[0].fields, [{ label: '우선순위', from: '비어 있음', to: '높음' }]);
+  const untitled = parseGantt(addColumn({}, { 15: '높음' }));
+  assert.match(untitled.warnings[0], /열에 제목이 없어/);
+});
+test('빈 줄에 직접 쓴 작업도 일정에 넣고 알려준다', () => {
+  const blank = Object.fromEntries('DEFGHIKL'.split('').map((c) => [`${c}24`, null]));
+  const m = parseGantt(make({ ...head, ...blank, C24: '직접 쓴 작업', J24: 4, BV24: null }));
+  const r = compute(m, parseDate('2026-12-30')), t = r.tasks.find((x) => x.name === '직접 쓴 작업');
+  assert.equal(r.tasks.length, 21); assert.equal(t.group, '[기능 그룹 1]'); assert.equal(t.days, 4); assert.equal(t.state, '예정');
+  assert.equal(r.tasks[r.tasks.indexOf(t) + 1].start > t.end, true);
+  assert.equal(m.warnings.length, 1); assert.match(m.warnings[0], /24행/);
+  const memo = parseGantt(make({ ...head, ...blank, C24: '메모', J24: null, BV24: null }));
+  assert.equal(compute(memo, parseDate('2026-12-30')).tasks.length, 20); assert.match(memo.warnings[0], /작업으로 보지 않고/);
+});
+test('작업 순서만 바꿔도 변경으로 잡힌다', () => {
+  const d = diff(parseGantt(make(head)), parseGantt(make({ ...head, C15: 'SRS 작성', C16: 'PRD 작성' })));
+  assert.equal(d.order, true); assert.ok(d.count >= 1); assert.deepEqual([d.added, d.removed], [[], []]);
+  assert.equal(diff(parseGantt(make(head)), parseGantt(make(head))).count, 0);
 });
 test('잘못된 파일은 이유를 알려준다', () => {
   assert.throws(() => parseGantt(Buffer.from('아님')), /열 수 없습니다/);

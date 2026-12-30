@@ -8,7 +8,9 @@ export function compute(model, todaySerial) {
   const now = model.baseDate ?? todaySerial;
   const cal = calendar(model.holidays);
   const pct = new Map(model.statuses);
-  const basic = new Set(model.statuses.slice(0, 3).map(([n]) => n));
+  // 완료 바로 뒤의 두 상태(승인 요청, 반려)만 승인 작업용이고 나머지는 모든 작업에 쓴다.
+  const doneAt = model.statuses.findIndex(([n]) => n === '완료'), last = doneAt < 0 ? 2 : doneAt;
+  const basic = new Set(model.statuses.filter((_, i) => i <= last || i > last + 2).map(([n]) => n));
 
   let lastEnd = 0, lastPlanEnd = 0, phase = null, group = null;
   const phases = [];
@@ -55,7 +57,7 @@ export function compute(model, todaySerial) {
     else state = start <= now ? '지연' : '예정';
 
     const task = {
-      id: i, row: r.row, name: r.name, output: r.output, criteria: r.criteria, assignee: r.assignee,
+      id: i, row: r.row, name: r.name, output: r.output, criteria: r.criteria, assignee: r.assignee, extra: r.extra ?? {},
       phase: phase.name, phaseId: phase.id, group: group?.name ?? null, groupId: group?.id ?? null,
       input: r.status, state, approval, progress, days, done: days * progress, planStart, planEnd,
       start, end, expected, overdue: state === '지연' && end < now,
@@ -127,7 +129,7 @@ export function compute(model, todaySerial) {
       id: p.id, no: p.no, name: p.name, ...roll(p.tasks),
       groups: p.groups.map((g) => ({ id: g.id, name: g.name, ...roll(g.tasks) })),
     })),
-    curve, tasks: tasks.map(out), warnings: model.warnings,
+    curve, tasks: tasks.map(out), columns: model.columns ?? [], warnings: model.warnings,
   };
 }
 
@@ -165,10 +167,19 @@ export function diff(before, after) {
     cmp('진행률', o.progress === null ? '자동' : `${Math.round(o.progress * 100)}%`, r.progress === null ? '자동' : `${Math.round(r.progress * 100)}%`);
     cmp('완료 기준', o.criteria, r.criteria);
     cmp('산출물', o.output, r.output);
+    for (const c of new Set([...(before.columns ?? []), ...(after.columns ?? [])])) cmp(c, o.extra?.[c], r.extra?.[c]);
     if (fields.length) changed.push({ key, fields });
   }
   const added = [...b.keys()].filter((k) => !a.has(k));
   const removed = [...a.keys()].filter((k) => !b.has(k));
+  const columns = {
+    added: (after.columns ?? []).filter((c) => !(before.columns ?? []).includes(c)),
+    removed: (before.columns ?? []).filter((c) => !(after.columns ?? []).includes(c)),
+  };
+  // 남아 있는 작업의 순서가 달라졌거나, 작업 없는 단계·그룹만 바뀐 경우
+  const common = (x, y) => JSON.stringify([...x.keys()].filter((k) => y.has(k)));
+  const shape = (m) => JSON.stringify(m.rows.map((r) => [r.level, r.name]));
+  const order = common(a, b) !== common(b, a) || (!added.length && !removed.length && shape(before) !== shape(after));
   const settings = JSON.stringify([before.statuses, before.holidays, before.people, before.baseDate]) !== JSON.stringify([after.statuses, after.holidays, after.people, after.baseDate]);
-  return { project, changed, added, removed, settings, count: project.length + changed.length + added.length + removed.length + (settings ? 1 : 0) };
+  return { project, changed, added, removed, columns, order, settings, count: project.length + changed.length + added.length + removed.length + columns.added.length + columns.removed.length + (order ? 1 : 0) + (settings ? 1 : 0) };
 }

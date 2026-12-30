@@ -60,6 +60,9 @@ export function changeList(d) {
     part(`바뀐 작업 ${d.changed.length}건`, d.changed.map((c) => h('div', {}, c.key, h('br'), fields(c.fields)))),
     part(`새 작업 ${d.added.length}건`, d.added.map((k) => h('div', {}, k))),
     part(`없어진 작업 ${d.removed.length}건`, d.removed.map((k) => h('div', {}, k))),
+    d.columns?.added.length > 0 && h('div', {}, `새 열: ${d.columns.added.join(', ')}`),
+    d.columns?.removed.length > 0 && h('div', {}, `없어진 열: ${d.columns.removed.join(', ')}`),
+    d.order && h('div', {}, '작업 순서나 단계 구분이 바뀌었습니다.'),
     d.settings && h('div', {}, '설정(상태별 진행률, 휴일, 담당자 목록, 기준일)이 바뀌었습니다.'));
 }
-export const changeText = (d) => (!d ? '처음 등록' : [d.project.length && `프로젝트 정보 ${d.project.length}건`, d.changed.length && `변경 ${d.changed.length}건`, d.added.length && `추가 ${d.added.length}건`, d.removed.length && `삭제 ${d.removed.length}건`, d.settings && '설정 변경'].filter(Boolean).join(', '));
+export const changeText = (d) => (!d ? '처음 등록' : [d.project.length && `프로젝트 정보 ${d.project.length}건`, d.changed.length && `변경 ${d.changed.length}건`, d.added.length && `추가 ${d.added.length}건`, d.removed.length && `삭제 ${d.removed.length}건`, (d.columns?.added.length || d.columns?.removed.length) && '열 변경', d.order && '순서 변경', d.settings && '설정 변경'].filter(Boolean).join(', '));
