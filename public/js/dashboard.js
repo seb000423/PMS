@@ -67,9 +67,8 @@ function projectCard(p) {
 
 function attention(all) {
   const tasks = all.flatMap((p) => p.tasks.map((t) => ({ ...t, p, left: num(t.end) - num(p.today) })));
-  const box = (title, list, side, none) => h('section', { class: 'card' }, h('header', {}, h('h2', {}, title), h('span', { class: 'muted' }, `${list.length}건`)),
-    list.length ? h('ul', { class: 'list' }, list.slice(0, 6).map((t) => h('li', {}, h('div', { class: 'r' }, h('a', { href: `/projects/${t.p.id}#schedule` }, t.name), h('span', {}, side(t))), h('div', { class: 'muted small' }, [t.p.name, t.phase, t.assignee].filter(Boolean).join(' · ')))),
-      list.length > 6 && h('li', { class: 'muted' }, `외 ${list.length - 6}건`)) : h('p', { class: 'empty' }, none));
+  const box = (title, list, side, none) => h('section', { class: 'card taskbox' }, h('header', {}, h('h2', {}, title), h('span', { class: 'muted' }, `${list.length}건`)),
+    list.length ? h('ul', { class: 'list', tabindex: list.length > 5 ? 0 : null, 'aria-label': title }, list.map((t) => h('li', {}, h('div', { class: 'r' }, h('a', { href: `/projects/${t.p.id}#schedule` }, t.name), h('span', {}, side(t))), h('div', { class: 'muted small' }, [t.p.name, t.phase, t.assignee].filter(Boolean).join(' · '))))) : h('p', { class: 'empty' }, none));
   return h('div', { class: 'three' },
     box('지연 작업', tasks.filter((t) => t.state === '지연').sort((a, b) => b.overdue - a.overdue || b.late - a.late), (t) => badge(t.overdue ? `${t.late}일 지남` : '시작 지연'), '지연 작업 없음'),
     box('승인 대기', tasks.filter((t) => t.input === '승인 요청' && t.state !== '완료').sort((a, b) => a.left - b.left), (t) => due(t.left), '승인 대기 없음'),
