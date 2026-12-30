@@ -129,6 +129,7 @@ export function compute(model, todaySerial) {
       id: p.id, no: p.no, name: p.name, ...roll(p.tasks),
       groups: p.groups.map((g) => ({ id: g.id, name: g.name, ...roll(g.tasks) })),
     })),
+    holidays: model.holidays.map((d) => ({ date: toIso(d), name: model.holidayNames?.[d] || '휴일' })),
     curve, tasks: tasks.map(out), columns: model.columns ?? [], warnings: model.warnings,
   };
 }

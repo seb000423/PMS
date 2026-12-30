@@ -3,9 +3,9 @@ import { openUpload, changeList, changeText } from './upload.js';
 import { sCurve, donut } from './charts.js';
 
 const id = Number(location.pathname.split('/').pop());
-const VIEWS = [['overview', '종합 현황'], ['schedule', '일정 (간트)'], ['people', '담당자별 작업'], ['history', '업데이트 이력']];
+const VIEWS = [['overview', '종합 현황'], ['schedule', '일정 (간트)'], ['calendar', '일정 (캘린더)'], ['people', '담당자별 작업'], ['history', '업데이트 이력']];
 const { user, main, setNav } = await shell({ project: true });
-let p, state = { status: '', who: '', q: '', person: '전체', open: new Set() };
+let p, state = { status: '', who: '', q: '', person: '전체', month: null, open: new Set() };
 addEventListener('hashchange', () => { if (p) render(); });
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { if (e.defaultPrevented) return; e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f && p && !document.querySelector('dialog')) update(f); });
@@ -25,7 +25,7 @@ function render() {
       h('div', { class: 'actions' },
         h('a', { class: 'btn', href: `/api/projects/${id}/file` }, '지금 엑셀 받기'), h('button', { class: 'btn primary', onclick: () => update() }, '엑셀로 업데이트'))),
     h('div', { class: 'stack' },
-      { overview, schedule, people, history }[view]()));
+      { overview, schedule, calendar, people, history }[view]()));
 }
 
 function showWarnings() {
@@ -103,6 +103,17 @@ function taskTable(list, none) {
       h('td', { class: 'nw' }, t.progress >= 1 ? '완료' : left(t.end)), h('td', {}, t.criteria || '-'), p.columns.map((c) => h('td', {}, t.extra[c] ?? '-')))))));
 }
 
+/** 간트와 캘린더가 같은 조건을 함께 쓴다. */
+function matched() {
+  return p.tasks.filter((t) => (!state.status || label(t) === state.status || t.state === state.status) && (!state.who || (t.assignee || '없음') === state.who) && `${t.name} ${t.group ?? ''}`.toLowerCase().includes(state.q));
+}
+function filters(draw) {
+  const select = (name, key, options) => h('select', { 'aria-label': name, onchange: (e) => { state[key] = e.target.value; draw(); } }, h('option', { value: '' }, `${name} 전체`), options.map((o) => h('option', { value: o, selected: state[key] === o }, o)));
+  return h('div', { class: 'filters' },
+    h('input', { type: 'search', placeholder: '작업 찾기', 'aria-label': '작업 찾기', value: state.q, oninput: (e) => { state.q = e.target.value.trim().toLowerCase(); draw(); } }),
+    select('상태', 'status', ['예정', '진행 중', '승인 요청', '반려', '지연', '완료']), select('담당', 'who', [...p.people, '없음']));
+}
+
 function schedule() {
   const body = h('div', { class: 'scroll' });
   const from = Math.min(num(p.start), ...p.tasks.filter((t) => t.start).map((t) => num(t.start))), to = Math.max(num(p.deadline), num(p.expectedEnd ?? p.deadline), ...p.tasks.filter((t) => t.end).map((t) => num(t.end))) + 1;
@@ -112,7 +123,7 @@ function schedule() {
     a && h('span', { class: `bar ${barClass(st)}`, title: tip, style: { left: x(num(a)), width: `${((num(b) + 1 - num(a)) / (to - from)) * 100}%` } }, h('i', { style: { width: `${prog * 100}%` } })),
     today >= from && today <= to && h('span', { class: 'now', style: { left: x(today) } }));
   const draw = () => {
-    const on = p.tasks.filter((t) => (!state.status || label(t) === state.status || t.state === state.status) && (!state.who || (t.assignee || '없음') === state.who) && `${t.name} ${t.group ?? ''}`.toLowerCase().includes(state.q));
+    const on = matched();
     const line = (cls, name, who, st, a, b, prog) => h('div', { class: `g ${cls}` }, h('span', {}, name), h('span', {}, who), h('span', {}, tag(st)), h('span', { class: 'small' }, a ? `${a} ~ ${b.slice(5)}` : '-'), lane(a, b, prog, st, a && `${name} ${a} ~ ${b}, ${pct(prog)}`));
     const rows = p.phases.flatMap((f) => {
       const mine = on.filter((t) => t.phaseId === f.id); if (!mine.length) return [];
@@ -125,12 +136,65 @@ function schedule() {
     });
     body.replaceChildren(rows.length ? h('div', { class: 'gantt' }, h('div', { class: 'g head' }, h('span', {}, '작업'), h('span', {}, '담당'), h('span', {}, '상태'), h('span', {}, '기간'), monthRow(from, to)), rows) : h('p', { class: 'empty' }, '조건에 맞는 작업이 없습니다.'));
   };
-  const select = (name, key, options) => h('select', { 'aria-label': name, onchange: (e) => { state[key] = e.target.value; draw(); } }, h('option', { value: '' }, `${name} 전체`), options.map((o) => h('option', { value: o, selected: state[key] === o }, o)));
   draw();
-  return h('section', { class: 'card' }, h('header', {}, h('div', { class: 'filters' },
-    h('input', { type: 'search', placeholder: '작업 찾기', 'aria-label': '작업 찾기', value: state.q, oninput: (e) => { state.q = e.target.value.trim().toLowerCase(); draw(); } }),
-    select('상태', 'status', ['예정', '진행 중', '승인 요청', '반려', '지연', '완료']), select('담당', 'who', [...p.people, '없음'])),
+  return h('section', { class: 'card' }, h('header', {}, filters(draw),
   h('div', { class: 'key' }, h('span', {}, h('i', { class: 'v' }), '마감일'), h('span', {}, h('i', { class: 'dash' }), '오늘'))), body);
+}
+
+const WEEK = ['일', '월', '화', '수', '목', '금', '토'], LANES = 5;
+function calendar() {
+  const today = num(p.today), due = num(p.deadline), off = new Map(p.holidays.map((x) => [num(x.date), x.name]));
+  const key = (d) => { const x = new Date(d * 864e5); return x.getUTCFullYear() * 12 + x.getUTCMonth(); };
+  const day = (d) => new Date(d * 864e5).getUTCDate(), dow = (d) => (d + 4) % 7;
+  const text = (d) => `${key(d) % 12 + 1}월 ${day(d)}일 (${WEEK[dow(d)]})`;
+  state.month ??= key(Math.max(num(p.start), Math.min(today, Math.max(due, num(p.expectedEnd ?? p.deadline)))));
+  const title = h('h2', { 'aria-live': 'polite' }), body = h('div', { class: 'cal' }), none = h('div', { class: 'cal-none' });
+  const move = (n) => { state.month = n; draw(); };
+  function draw() {
+    const m = state.month, first = Date.UTC(Math.floor(m / 12), m % 12, 1) / 864e5, last = Date.UTC(Math.floor(m / 12), m % 12 + 1, 1) / 864e5 - 1;
+    const on = matched(), dated = on.filter((t) => t.start && t.end).map((t) => ({ t, a: num(t.start), b: num(t.end) })).sort((x, y) => x.a - y.a || y.b - x.b);
+    title.textContent = `${Math.floor(m / 12)}년 ${m % 12 + 1}월`;
+    const weeks = [];
+    for (let sun = first - dow(first); sun <= last; sun += 7) weeks.push(week(sun, m, dated.filter((x) => x.a <= sun + 6 && x.b >= sun)));
+    body.replaceChildren(h('div', { class: 'cal-head' }, WEEK.map((w, i) => h('span', { class: i ? '' : 'off' }, w))), ...weeks);
+    const rest = on.filter((t) => !t.start || !t.end);
+    none.replaceChildren(...(!on.length ? [h('p', { class: 'muted' }, '조건에 맞는 작업이 없습니다.')] : rest.length ? [h('button', { class: 'linkish', onclick: () => showTasks('일정 없는 작업', rest) }, `일정 없는 작업 ${rest.length}건`)] : []));
+  }
+  function week(sun, m, list) {
+    const ends = [];
+    const put = list.map((x) => { let i = ends.findIndex((e) => e < x.a); if (i < 0) i = ends.length; ends[i] = x.b; return { ...x, i }; });
+    const days = [0, 1, 2, 3, 4, 5, 6].map((i) => sun + i), rows = Math.min(ends.length, LANES);
+    return h('div', { class: 'week', style: { 'grid-template-rows': `30px repeat(${Math.max(rows, 1)}, 24px) minmax(${ends.length > LANES ? 24 : 10}px, 1fr)` } },
+      days.map((d, i) => h('div', { class: `day ${key(d) === m ? '' : 'out'} ${i === 0 || i === 6 || off.has(d) ? 'rest' : ''}`, style: { 'grid-column': i + 1 } })),
+      days.map((d, i) => h('div', { class: `date ${key(d) === m ? '' : 'out'} ${i === 0 || off.has(d) ? 'off' : ''} ${d === today ? 'today' : ''}`, style: { 'grid-column': i + 1 } },
+        h('b', { 'aria-label': text(d) + (d === today ? ' 오늘' : '') }, String(day(d))), d === due && h('span', { class: 'due-tag' }, '마감일'), off.has(d) && h('span', { class: 'one', title: off.get(d) }, off.get(d)))),
+      put.filter((x) => x.i < LANES).map(({ t, a, b, i }) => {
+        const from = Math.max(a, sun), to = Math.min(b, sun + 6);
+        return h('button', { class: `ev ${barClass(t.state)} ${a < sun ? 'more-l' : ''} ${b > sun + 6 ? 'more-r' : ''}`, title: `${t.name} · ${t.start} ~ ${t.end}`, 'aria-label': `${t.name}, ${label(t)}, ${t.assignee || '담당 없음'}, ${text(a)}부터 ${text(b)}까지`,
+          style: { 'grid-column': `${from - sun + 1} / ${to - sun + 2}`, 'grid-row': i + 2 }, onclick: () => showTask(t) }, h('span', {}, t.name), t.assignee && h('small', {}, t.assignee));
+      }),
+      ends.length > LANES && days.map((d, i) => {
+        const hidden = put.filter((x) => x.i >= LANES && x.a <= d && x.b >= d).length;
+        return hidden > 0 && h('button', { class: 'ev-more', style: { 'grid-column': i + 1, 'grid-row': rows + 2 }, 'aria-label': `${text(d)} 작업 ${hidden}건 더 보기`, onclick: () => showTasks(text(d), list.filter((x) => x.a <= d && x.b >= d).map((x) => x.t)) }, `+${hidden}건`);
+      }));
+  }
+  draw();
+  return h('section', { class: 'card' },
+    h('header', { class: 'cal-top' }, h('div', { class: 'cal-nav' }, title,
+      h('button', { class: 'btn', 'aria-label': '이전 달', onclick: () => move(state.month - 1) }, '‹'), h('button', { class: 'btn', onclick: () => move(key(today)) }, '오늘'), h('button', { class: 'btn', 'aria-label': '다음 달', onclick: () => move(state.month + 1) }, '›')), filters(draw)),
+    body, h('div', { class: 'cal-foot' }, h('div', { class: 'key' }, [['done', '완료'], ['run', '진행 중'], ['late', '지연'], ['todo', '예정']].map(([c, t]) => h('span', {}, h('i', { class: `ev-key ${c}` }), t))), none));
+}
+function showTask(t) {
+  const row = (k, v) => [h('dt', {}, k), h('dd', {}, v)];
+  dialog(t.name, (box, close) => box.append(h('div', { class: 'title' }, h('h2', {}, t.name), tag(label(t))),
+    h('dl', { class: 'detail' }, row('단계', [t.phase, t.group].filter(Boolean).join(' · ')), row('담당', t.assignee || '없음'), row('기간', t.start && t.end ? `${t.start} ~ ${t.end}` : '일정 없음'),
+      row('진행률', h('span', {}, meter(t.progress), pct(t.progress))), row('남은 기간', t.progress >= 1 ? '완료' : left(t.end)), row('완료 기준', t.criteria || '-'), p.columns.map((c) => row(c, t.extra[c] ?? '-'))),
+    h('footer', {}, h('button', { class: 'btn', onclick: close }, '닫기'))));
+}
+function showTasks(title, list) {
+  dialog(title, (box, close) => box.append(h('h2', {}, `${title} · ${list.length}건`),
+    h('ul', { class: 'list day-list' }, list.map((t) => h('li', {}, h('button', { class: 'pick', onclick: () => { close(); showTask(t); } }, h('span', {}, h('strong', {}, t.name), h('span', { class: 'muted small' }, [t.phase, t.assignee || '담당 없음'].join(' · '))), tag(label(t)))))),
+    h('footer', {}, h('button', { class: 'btn', onclick: close }, '닫기'))));
 }
 
 function people() {
