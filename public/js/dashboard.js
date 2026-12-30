@@ -61,7 +61,7 @@ function projectCard(p) {
     h('div', { class: 'stackbar', role: 'img', 'aria-label': parts.map(([n, , v]) => `${n} ${v}건`).join(', ') }, parts.filter(([, , n]) => n).map(([, k, n]) => h('i', { class: k, style: { flex: `${n} 0 0` } }))),
     h('div', { class: 'key' }, parts.map(([n, k, v]) => h('span', {}, h('i', { class: k }), `${n} ${v}`))),
     h('dl', { class: 'facts' },
-      cell('기간', h('span', { class: 'range' }, h('span', {}, `${p.start} ~ `), h('span', {}, p.deadline))), cell('완료 예정', p.expectedEnd ?? '-', p.slip > 0 && p.status !== '완료' && badge(`+${p.slip}일`)),
+      cell('기간', h('span', { class: 'range' }, h('span', {}, `${p.start} ~`), ' ', h('span', {}, p.deadline))), cell('완료 예정', p.expectedEnd ?? '-', p.slip > 0 && p.status !== '완료' && badge(`+${p.slip}일`)),
       cell('기간 경과', pct(passed / days), h('span', { class: 'timebar' }, h('i', { style: { width: `${(passed / days) * 100}%` } }))), cell('마감', p.status === '완료' ? '완료' : due(p.daysLeft))));
 }
 
