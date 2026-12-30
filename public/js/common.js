@@ -10,6 +10,14 @@ export function h(tag, props = {}, ...kids) {
   el.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
   return el;
 }
+/** 아래에 항목이 더 있을 때만 끝을 흐리게 보여주는 목록 */
+export function scrollList(...args) {
+  const el = h(...args);
+  const mark = () => el.classList.toggle('more', el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+  el.addEventListener('scroll', mark, { passive: true });
+  new ResizeObserver(mark).observe(el);
+  return el;
+}
 /** 화면에서는 양식의 자리 표시용 대괄호를 뺀다. 엑셀과 저장된 값은 그대로 둔다. */
 export const bare = (s) => (typeof s === 'string' ? s.replace(/\[([^[\]]*)\]/g, '$1') : s);
 export function tidy(p) {
