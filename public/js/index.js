@@ -1,7 +1,10 @@
 import { h, $, api } from './common.js';
-const art = $('.login-art');
-[[0, 30, 100], [22, 24, 100], [38, 34, 72], [52, 26, 30], [64, 30, 0], [80, 16, 0]].forEach(([l, w, p], i) =>
-  art.append(h('i', { style: { 'margin-left': `${l}%`, width: `${w}%`, '--p': `${p}%`, 'animation-delay': `${i * 70}ms` } })));
+const kpi = (label, num, unit) => h('div', { class: 'kpi' }, h('span', { class: 'label' }, label), h('div', { class: 'num' }, num, h('small', {}, unit)));
+$('.login-art').append(h('div', { class: 'demo' },
+  h('h2', {}, '프로젝트 진행 현황 ', h('span', { class: 'muted small' }, '예시')),
+  h('div', { class: 'kpis' }, kpi('전체 진행률', '58', '%'), kpi('진행 중', '6', '건'), kpi('지연', '1', '건')),
+  h('div', { class: 'rows' }, [['기획', 0, 28, 100, 'done', '완료'], ['디자인', 20, 26, 100, 'done', '완료'], ['개발', 38, 38, 45, 'run', '진행 중'], ['검수', 66, 20, 0, 'todo', '예정'], ['오픈', 84, 16, 0, 'todo', '예정']].map(([name, l, w, p, c, t], i) =>
+    h('div', { class: 'row' }, h('span', {}, name), h('div', { class: 'lane' }, h('i', { style: { left: `${l}%`, width: `${w}%`, '--p': `${p}%`, '--c': `var(--${c})`, 'animation-delay': `${i * 70}ms` } })), h('span', { class: `tag ${c}` }, t))))));
 const form = $('#form'), err = $('#error');
 let setup = false;
 api('GET', '/api/session').then((s) => {

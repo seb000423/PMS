@@ -14,12 +14,12 @@ export function sCurve(p) {
     const svg = h('svg', { role: 'img', 'aria-label': `오늘까지 실제 ${pct(p.actual)}, 계획 ${pct(p.plan)}`, viewBox: `0 0 ${W} ${H}` },
       [0, .25, .5, .75, 1].map((v) => [h('line', { class: v ? 'grid' : 'axis', x1: L, x2: W - R, y1: y(v), y2: y(v) }), h('text', { x: L - 8, y: y(v) + 4, 'text-anchor': 'end' }, `${v * 100}%`)]),
       months(from, to).filter((m) => x(m.at) < W - 50).map((m) => h('text', { x: x(m.at), y: H - 6 }, W < 500 ? `${m.month}월` : m.text)),
-      h('line', { x1: x(due), x2: x(due), y1: T, y2: y(0), stroke: '#262521', 'stroke-width': 1.5 }), h('text', { x: x(due) - 5, y: 13, 'text-anchor': 'end' }, '마감일'),
-      today >= from && today <= to && [h('line', { x1: x(today), x2: x(today), y1: T, y2: y(0), stroke: '#b5532f', 'stroke-dasharray': '3 3' }), h('text', { x: x(today) + 4, y: 13 }, '오늘')],
-      h('path', { d: path(pts, 'plan'), fill: 'none', stroke: '#8a867a', 'stroke-width': 2, 'stroke-dasharray': '5 4' }),
-      act.length > 1 && h('path', { d: path(act, 'actual'), fill: 'none', stroke: '#d2714e', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }),
-      last && h('circle', { cx: x(last.d), cy: y(last.actual), r: 4.5, fill: '#d2714e', stroke: '#fff', 'stroke-width': 2 }));
-    const cross = h('line', { y1: T, y2: y(0), stroke: '#77746a', visibility: 'hidden' });
+      h('line', { x1: x(due), x2: x(due), y1: T, y2: y(0), stroke: '#1f1e1d', 'stroke-width': 1.5 }), h('text', { x: x(due) - 5, y: 13, 'text-anchor': 'end' }, '마감일'),
+      today >= from && today <= to && [h('line', { x1: x(today), x2: x(today), y1: T, y2: y(0), stroke: '#006282', 'stroke-dasharray': '3 3' }), h('text', { x: x(today) + 4, y: 13 }, '오늘')],
+      h('path', { d: path(pts, 'plan'), fill: 'none', stroke: '#7d898e', 'stroke-width': 2, 'stroke-dasharray': '5 4' }),
+      act.length > 1 && h('path', { d: path(act, 'actual'), fill: 'none', stroke: '#0b7a9e', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }),
+      last && h('circle', { cx: x(last.d), cy: y(last.actual), r: 4.5, fill: '#0b7a9e', stroke: '#fff', 'stroke-width': 2 }));
+    const cross = h('line', { y1: T, y2: y(0), stroke: '#687378', visibility: 'hidden' });
     svg.append(cross);
     const tip = h('div', { class: 'tip', hidden: true });
     svg.addEventListener('pointermove', (e) => {
@@ -37,7 +37,7 @@ export function sCurve(p) {
   return box;
 }
 
-const COLORS = { 완료: 'var(--done)', '진행 중': 'var(--run)', 예정: 'var(--todo)', 지연: 'var(--late)', '입력 확인': 'var(--warn)', '일정 없음': '#deded9' };
+const COLORS = { 완료: 'var(--done)', '진행 중': 'var(--run)', 예정: 'var(--todo)', 지연: 'var(--late)', '입력 확인': 'var(--warn)', '일정 없음': '#d9dfe1' };
 export function donut(counts) {
   const items = Object.keys(COLORS).map((k) => [k, counts[k] ?? 0]).filter(([k, v]) => v || ['완료', '진행 중', '예정', '지연'].includes(k));
   const total = items.reduce((a, [, v]) => a + v, 0);
@@ -45,7 +45,7 @@ export function donut(counts) {
   let at = 0;
   return h('div', { class: 'donut' },
     h('svg', { viewBox: '0 0 168 168', role: 'img', 'aria-label': items.map(([k, v]) => `${k} ${v}건`).join(', ') },
-      h('circle', { cx: 84, cy: 84, r, fill: 'none', stroke: '#eeeeeb', 'stroke-width': 18 }),
+      h('circle', { cx: 84, cy: 84, r, fill: 'none', stroke: '#ebeff0', 'stroke-width': 18 }),
       live.map(([k, v]) => {
         const len = (v / total) * c, gap = live.length > 1 ? 2 : 0;
         const el = h('circle', { cx: 84, cy: 84, r, fill: 'none', 'stroke-width': 18, 'stroke-dasharray': `${Math.max(1, len - gap)} ${c}`, 'stroke-dashoffset': -at, transform: 'rotate(-90 84 84)', style: { stroke: COLORS[k] } });
