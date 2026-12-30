@@ -23,6 +23,6 @@ form.addEventListener('submit', async (e) => {
   try {
     await api('POST', setup ? '/api/setup' : '/api/login', Object.fromEntries(new FormData(form)));
     const next = new URLSearchParams(location.search).get('next') ?? '';
-    location.href = /^\/(dashboard|accounts|projects\/\d+)$/.test(next) ? next : '/dashboard';
+    location.href = /^\/(dashboard|calendar|accounts|projects\/\d+)$/.test(next) ? next : '/dashboard';
   } catch (x) { err.textContent = x.message; err.hidden = false; $('#submit').disabled = false; }
 });

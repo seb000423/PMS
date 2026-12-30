@@ -88,7 +88,7 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
     ['GET', '/api/projects', async () => {
       const day = now();
       const rows = await db.all('SELECT p.id, p.model, u.at, u.user_name FROM projects p JOIN uploads u ON u.id = p.upload_id');
-      return send(200, { projects: rows.map((p) => { const { curve, people, holidays, ...r } = compute(JSON.parse(p.model), day); return { id: p.id, updatedAt: p.at, updatedBy: p.user_name, ...r }; }) });
+      return send(200, { projects: rows.map((p) => { const { curve, people, ...r } = compute(JSON.parse(p.model), day); return { id: p.id, updatedAt: p.at, updatedBy: p.user_name, ...r }; }) });
     }],
     ['POST', '/api/projects', async ({ req, query, user }) => {
       const up = await upload(req);

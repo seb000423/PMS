@@ -80,17 +80,18 @@ export async function shell({ current, project, views, view }) {
   const link = (href, text, on) => h('a', { href, 'aria-current': on ? 'page' : null }, text);
   const main = h('main', { class: 'main' });
   const nav = h('nav', { 'aria-label': '프로젝트 메뉴' });
+  const group = h('p', { class: 'group one' }, '프로젝트');
   document.body.replaceChildren(h('div', { class: 'shell' },
     h('aside', { class: 'side' },
       h('a', { class: 'logo', href: '/dashboard' }, h('img', { src: '/assets/logo.png', alt: 'ONE AUTOMATION', width: 630, height: 65 })),
-      h('nav', { 'aria-label': '주 메뉴' }, link('/dashboard', '전체 현황', current === 'dashboard'), user.role === 'admin' && link('/accounts', '계정 관리', current === 'accounts')),
-      project && h('p', { class: 'group', id: 'side-project' }, '프로젝트'), project && nav,
+      h('nav', { 'aria-label': '주 메뉴' }, link('/dashboard', '전체 현황', current === 'dashboard'), link('/calendar', '전체 일정 (캘린더)', current === 'calendar'), user.role === 'admin' && link('/accounts', '계정 관리', current === 'accounts')),
+      project && group, project && nav,
       h('div', { class: 'foot' },
         h('div', { class: 'who' }, user.name),
         h('button', { class: 'btn text', onclick: changePassword }, '내 비밀번호 바꾸기'),
         h('button', { class: 'btn text', onclick: async () => { await api('POST', '/api/logout'); location.href = '/'; } }, '로그아웃')))
     , main));
-  return { user, main, setNav: (items, now) => nav.replaceChildren(...items.map(([id, text]) => link(`#${id}`, text, id === now))) };
+  return { user, main, setNav: (items, now, name) => { group.textContent = name; group.title = name; nav.replaceChildren(...items.map(([id, text]) => link(`#${id}`, text, id === now))); } };
 }
 
 export function dialog(title, build) {

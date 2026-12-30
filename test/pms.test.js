@@ -94,6 +94,7 @@ test('로그인, 등록, 업데이트, 권한', async (t) => {
     return { status: res.status, sid: sidOut, headers: res.headers, data: res.headers.get('content-type')?.includes('json') ? await res.json() : Buffer.from(await res.arrayBuffer()) };
   };
   assert.equal((await call(null, 'GET', '/dashboard')).status, 200);
+  assert.equal((await call(null, 'GET', '/calendar')).status, 200);
   assert.equal((await call(null, 'GET', '/api/projects')).status, 401);
   assert.equal((await call(null, 'GET', '/..%2fserver.js')).status, 404);
   assert.equal((await call(null, 'POST', '/api/setup', { login: 'boss', name: '관리자', password: 'password-1' })).status, 403, '설치 코드가 없으면 못 만든다');
