@@ -52,7 +52,7 @@ label input, label select { font-weight: 400; }
 .side nav a { display: block; padding: 7px 10px; border-radius: 6px; text-decoration: none; color: var(--ink-2); font-weight: 500; }
 .side nav a:hover { background: var(--soft); }
 .side nav a[aria-current] { background: #efefec; color: var(--ink); font-weight: 600; }
-.side .group { margin: 20px 10px 6px; font-size: 13px; color: var(--ink-3); }
+.side .group { flex: none; margin: 20px 0 6px; padding: 14px 10px 0; border-top: 1px solid var(--line); font-weight: 700; color: var(--ink); }
 .side .foot { margin-top: auto; padding-top: 20px; display: grid; gap: 2px; }
 .side .who { padding: 10px 10px 4px; font-weight: 600; }
 .side .foot .btn { justify-content: flex-start; font-weight: 500; color: var(--ink-2); }
@@ -181,7 +181,7 @@ td .meter { width: 120px; display: inline-block; vertical-align: middle; margin-
 .date { grid-row: 1; display: flex; align-items: center; gap: 5px; padding: 0 8px; min-width: 0; font-size: 12px; color: var(--ink-3); }
 .date b { font-size: 13px; font-weight: 550; color: var(--ink); } .date.off b, .date.off .one { color: var(--late); } .date.out b, .date.out .one { color: var(--ink-3); opacity: .65; }
 .date.today b { display: grid; place-items: center; min-width: 22px; height: 22px; margin-left: -4px; border-radius: 6px; background: var(--accent); color: #fff; opacity: 1; }
-.due-tag { flex: none; padding: 0 6px; border-radius: 4px; background: var(--ink); color: #fff; font-weight: 600; line-height: 18px; }
+.due-tag { flex: none; padding: 0 6px; border-radius: 4px; background: var(--ink); color: #fff; font-weight: 600; line-height: 18px; } button.due-tag { flex: 0 1 auto; border: 0; font-size: 12px; cursor: pointer; }
 .ev { display: flex; align-items: center; gap: 6px; min-width: 0; height: 21px; margin: 0 4px; padding: 0 7px; border: 0; border-left: 3px solid var(--c); border-radius: 4px; background: var(--b); color: var(--ink); font-size: 12px; text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
 .ev.done, .ev-key.done { --c: var(--done); --b: #dbe8f4; } .ev.run, .ev-key.run { --c: var(--run); --b: #d9ecde; } .ev.late, .ev-key.late { --c: var(--late); --b: #f9dcd9; } .ev.todo, .ev-key.todo { --c: #97958c; --b: #e6e6e2; }
 .ev span { overflow: hidden; text-overflow: ellipsis; font-weight: 550; } .ev small { font-size: 12px; color: var(--ink-2); flex: 0 100 auto; overflow: hidden; text-overflow: ellipsis; } .ev:hover { filter: brightness(.96); } .ev:focus-visible { outline-offset: -2px; }
@@ -208,7 +208,7 @@ dialog::backdrop { background: rgb(50 45 35 / .38); }
 @media (max-width: 820px) {
   .shell { grid-template-columns: minmax(0, 1fr); align-content: start; }
   .side { position: static; height: auto; padding: 14px 12px 10px; border-right: 0; border-bottom: 1px solid var(--line); } .side .logo { padding-bottom: 12px; }
-  .side nav { display: flex; overflow-x: auto; } .side nav a { white-space: nowrap; } .side .group { margin: 8px 10px 4px; }
+  .side nav { display: flex; overflow-x: auto; } .side nav a { white-space: nowrap; } .side .group { margin: 8px 0 4px; padding-top: 10px; }
   .side .foot { display: flex; align-items: center; padding-top: 6px; overflow-x: auto; } .side .who { padding: 0 10px; white-space: nowrap; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .actions input[type=search] { width: 100%; }
   .date { flex-wrap: wrap; align-content: center; padding: 0 4px; } .date .one { display: none; } .due-tag { padding: 0 3px; font-size: 11px; } .cal-head span { padding: 6px 4px; } .ev { margin: 0 1px; padding: 0 3px; border-left-width: 2px; } .ev small { display: none; } .ev span { text-overflow: clip; } .ev-more { margin: 0; padding: 0 2px; }
