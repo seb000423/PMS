@@ -1,0 +1,65 @@
+import { h, api, dialog, pct, tag } from './common.js';
+
+/** project가 있으면 업데이트, 없으면 새 프로젝트 등록 */
+export function openUpload({ project, onDone, file: first }) {
+  const title = project ? '엑셀로 업데이트' : '새 프로젝트 등록';
+  dialog(title, (box, close) => {
+    const url = project ? `/api/projects/${project.id}/file` : '/api/projects';
+    const method = project ? 'PUT' : 'POST';
+    const area = h('div', { class: 'stack' });
+    const foot = h('footer', {});
+    box.append(h('h2', {}, title), area, foot);
+    const cancel = () => h('button', { class: 'btn', type: 'button', onclick: close }, '취소');
+
+    function choose(error) {
+      const input = h('input', { type: 'file', accept: '.xlsx', onchange: () => input.files[0] && check(input.files[0]) });
+      const drop = h('label', { class: 'drop',
+        ondragover: (e) => { e.preventDefault(); drop.classList.add('over'); }, ondragleave: () => drop.classList.remove('over'),
+        ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) check(e.dataTransfer.files[0]); } },
+        input, h('strong', {}, '간트차트 엑셀 파일을 여기에 놓거나 눌러서 고르세요'), h('span', { class: 'muted' }, '.xlsx 파일, 4MB까지'));
+      area.replaceChildren(...[error && h('p', { class: 'error', role: 'alert' }, error), drop,
+        h('p', { class: 'muted small' }, project ? '바뀌는 내용을 먼저 보여드리고, 확인을 누르면 반영합니다.' : ['양식이 없으면 ', h('a', { href: '/api/template' }, '간트차트 양식을 내려받아'), ' 프로젝트명, 시작일, 마감일을 채워 주세요.'])].filter(Boolean));
+      foot.replaceChildren(cancel());
+    }
+
+    async function check(file) {
+      if (!/\.xlsx$/i.test(file.name)) return choose('.xlsx 파일만 올릴 수 있습니다. 엑셀에서 .xlsx 형식으로 저장해 주세요.');
+      if (file.size > 4 * 1048576) return choose('파일은 4MB까지 올릴 수 있습니다.');
+      area.replaceChildren(h('p', { class: 'empty' }, '파일을 읽는 중입니다.')); foot.replaceChildren(cancel());
+      const headers = { 'x-filename': encodeURIComponent(file.name) };
+      let r;
+      try { r = await api(method, `${url}?preview`, file, headers); } catch (e) { return choose(e.message); }
+      const s = r.summary, none = project && r.diff.count === 0;
+      const now = (get) => (r.before && get(r.before) !== get(s) ? [h('span', { class: 'muted small' }, `${get(r.before)} → `), get(s)] : get(s));
+      const err = h('p', { class: 'error', role: 'alert', hidden: true });
+      const ok = h('button', { class: 'btn primary', disabled: none, onclick: async () => {
+        ok.disabled = true; err.hidden = true;
+        try { const done = await api(method, project ? `${url}?version=${r.version}` : url, file, headers); close(); onDone(done); } catch (e) { err.textContent = e.message; err.hidden = false; ok.disabled = false; }
+      } }, project ? '반영하기' : '등록하기');
+      area.replaceChildren(...[
+        h('p', {}, h('strong', {}, s.name), h('span', { class: 'muted' }, `  ${file.name}`)),
+        project && r.diff.project.some((x) => x.label === '프로젝트명') && h('p', { class: 'notice' }, `지금 프로젝트는 "${r.before.name}"입니다. 다른 프로젝트의 파일이 아닌지 확인해 주세요.`),
+        r.duplicate && h('p', { class: 'notice' }, '같은 이름의 프로젝트가 이미 있습니다. 기존 프로젝트를 고치려면 그 프로젝트에 들어가 업데이트해 주세요.'),
+        h('div', { class: 'compare' },
+          h('div', {}, '진행률', h('b', {}, now((x) => pct(x.actual)))), h('div', {}, '완료 예정일', h('b', {}, now((x) => x.expectedEnd ?? '없음'))),
+          h('div', {}, '전체 상태', h('b', {}, tag(s.status)))),
+        project ? (none ? h('p', { class: 'empty' }, '지금 내용과 같아서 반영할 것이 없습니다.') : changeList(r.diff))
+          : h('p', { class: 'muted' }, `${s.phases.join(', ')} · 작업 ${s.tasks}건`),
+        r.warnings.length > 0 && h('div', { class: 'notice' }, h('strong', {}, '확인해 주세요'), h('ul', {}, r.warnings.map((w) => h('li', {}, w)))), err].filter(Boolean));
+      foot.replaceChildren(cancel(), h('button', { class: 'btn', type: 'button', onclick: () => choose() }, '다른 파일 고르기'), ok);
+    }
+    if (first) check(first); else choose();
+  });
+}
+
+export function changeList(d) {
+  const part = (title, items) => items.length > 0 && [h('h3', {}, title), ...items];
+  const fields = (list) => list.map((f, i) => [i > 0 && ', ', `${f.label} `, h('span', { class: 'muted' }, `${f.from} → `), h('strong', {}, f.to)]);
+  return h('div', { class: 'changes' },
+    part('프로젝트 정보', d.project.map((f) => h('div', {}, fields([f])))),
+    part(`바뀐 작업 ${d.changed.length}건`, d.changed.map((c) => h('div', {}, c.key, h('br'), fields(c.fields)))),
+    part(`새 작업 ${d.added.length}건`, d.added.map((k) => h('div', {}, k))),
+    part(`없어진 작업 ${d.removed.length}건`, d.removed.map((k) => h('div', {}, k))),
+    d.settings && h('div', {}, '설정(상태별 진행률, 휴일, 담당자 목록, 기준일)이 바뀌었습니다.'));
+}
+export const changeText = (d) => (!d ? '처음 등록' : [d.project.length && `프로젝트 정보 ${d.project.length}건`, d.changed.length && `변경 ${d.changed.length}건`, d.added.length && `추가 ${d.added.length}건`, d.removed.length && `삭제 ${d.removed.length}건`, d.settings && '설정 변경'].filter(Boolean).join(', '));

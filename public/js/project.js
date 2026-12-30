@@ -1,0 +1,133 @@
+import { h, api, shell, failed, dialog, pct, tag, label, barClass, meter, num, dday, when, monthRow } from './common.js';
+import { openUpload, changeList, changeText } from './upload.js';
+import { sCurve, donut } from './charts.js';
+
+const id = Number(location.pathname.split('/').pop());
+const VIEWS = [['overview', '종합 현황'], ['schedule', '일정 (간트)'], ['people', '담당자별 작업'], ['history', '업데이트 이력']];
+const { user, main, setNav } = await shell({ project: true });
+let p, state = { status: '', who: '', q: '', person: '전체' };
+addEventListener('hashchange', () => { if (p) render(); });
+addEventListener('dragover', (e) => e.preventDefault());
+addEventListener('drop', (e) => { if (e.defaultPrevented) return; e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f && p && !document.querySelector('dialog')) update(f); });
+
+async function load() { try { p = await api('GET', `/api/projects/${id}`); render(); } catch (e) { failed(main, e); } }
+function update(file) { openUpload({ project: p, file, onDone: load }); }
+
+function render() {
+  const view = VIEWS.find(([v]) => v === location.hash.slice(1))?.[0] ?? 'overview';
+  setNav(VIEWS, view); document.title = `${p.name} · ONE PMS`;
+  const up = p.uploads[0];
+  main.replaceChildren(
+    h('div', { class: 'top' },
+      h('div', {}, h('div', { class: 'title' }, h('h1', {}, p.name), tag(p.status)),
+        h('p', { class: 'sub' }, `${p.start} ~ ${p.deadline} · 마지막 업데이트 ${when(up.at)}, ${up.user}`)),
+      h('div', { class: 'actions' },
+        h('a', { class: 'btn', href: `/api/projects/${id}/file` }, '지금 엑셀 받기'), h('button', { class: 'btn primary', onclick: () => update() }, '엑셀로 업데이트'))),
+    h('div', { class: 'stack' },
+      p.fixedDate && h('p', { class: 'notice' }, `엑셀의 기준일이 ${p.today}로 고정되어 있어 오늘이 아니라 그날 기준으로 보여드립니다.`),
+      view === 'overview' && p.warnings.length > 0 && h('div', { class: 'notice' }, h('strong', {}, '엑셀에서 확인할 곳'), h('ul', {}, p.warnings.map((w) => h('li', {}, w)))),
+      { overview, schedule, people, history }[view]()));
+}
+
+function kpi(name, value, unit, note, tone, isDate) {
+  return h('div', { class: 'card kpi' }, h('span', { class: 'label' }, name), h('span', { class: `num ${isDate ? 'date' : ''}` }, value, unit && h('small', {}, unit)), h('span', { class: `note ${tone ?? ''}` }, note));
+}
+const left = (end) => (end ? dday(num(end) - num(p.today)) : '-');
+
+function overview() {
+  const gap = Math.round(p.actual * 100) - Math.round(p.plan * 100), c = p.counts, rest = p.tasks.length - c['완료'];
+  const overdue = p.tasks.filter((t) => t.overdue).length;
+  const passed = Math.min(1, Math.max(0, (num(p.today) - num(p.start) + 1) / (num(p.deadline) - num(p.start) + 1)));
+  const look = p.tasks.filter((t) => t.progress < 1 && (t.state === '지연' || t.state === '입력 확인' || ['승인 요청', '반려'].includes(t.input) || (t.end && num(t.end) - num(p.today) <= 7)));
+  return [
+    h('div', { class: 'kpis' },
+      kpi('실제 진행률', pct(p.actual), '', `계획 ${pct(p.plan)}${gap ? `보다 ${Math.abs(gap)}%p ${gap > 0 ? '빠름' : '느림'}` : '와 같음'}`, gap < 0 ? 'bad' : gap > 0 ? 'good' : ''),
+      kpi('지연 작업', String(c['지연']), '건', c['지연'] ? [overdue && `종료일 지남 ${overdue}건`, c['지연'] - overdue && `시작 늦음 ${c['지연'] - overdue}건`].filter(Boolean).join(', ') : '늦어진 작업 없음', c['지연'] ? 'bad' : 'good'),
+      kpi('남은 작업', String(rest), '건', `진행 중 ${c['진행 중']}건, 승인 대기 ${p.awaiting}건`),
+      kpi('완료 예정일', p.expectedEnd ?? '-', '', !p.expectedEnd ? '일정이 있는 작업 없음' : p.slip > 0 ? `마감보다 ${p.slip}일 늦음` : p.slip ? `마감보다 ${-p.slip}일 빠름` : '마감일에 맞게 끝남', p.slip > 0 ? 'bad' : 'good', true),
+      kpi('마감까지', dday(p.daysLeft), '', `기간 ${pct(passed)} 지남`, p.daysLeft < 0 && p.status !== '완료' ? 'bad' : '')),
+    h('div', { class: 'charts' },
+      h('section', { class: 'card' }, h('header', {}, h('h2', {}, '진행률 S-커브'), h('div', { class: 'key' }, h('span', {}, h('i', { class: 'lineplan' }), '계획'), h('span', {}, h('i', { class: 'lineact' }), '실적'))),
+        sCurve(p), h('p', { class: 'muted small' }, '실적 곡선은 각 작업의 시작일과 완료일(소요 기간 반영)로 계산합니다.')),
+      h('section', { class: 'card' }, h('header', {}, h('h2', {}, '상태별 작업')), donut(c))),
+    h('section', { class: 'card' }, h('header', {}, h('h2', {}, '단계별 진행 현황')), phaseTable(p.phases)),
+    h('section', { class: 'card' }, h('header', {}, h('h2', {}, '지금 확인할 작업'), h('span', { class: 'muted small' }, '지연, 승인 요청, 반려, 7일 안에 끝나야 하는 작업')), taskTable(look, '지금 확인할 작업이 없습니다.')),
+  ];
+}
+
+function phaseTable(list) {
+  return h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['단계', '기간', '진행률', '상태', '남은 기간', '남은 작업'].map((t, i) => h('th', { class: i === 5 ? 'n' : '' }, t)))),
+    h('tbody', {}, list.map((f) => h('tr', {}, h('td', {}, h('strong', {}, `${f.no}. ${f.name}`)), h('td', { class: 'nw' }, f.start ? `${f.start} ~ ${f.end}` : '-'),
+      h('td', { class: 'nw' }, meter(f.progress), pct(f.progress)), h('td', {}, tag(f.state)), h('td', { class: 'nw' }, f.progress >= 1 ? '완료' : left(f.end)), h('td', { class: 'n' }, `${f.remaining} / ${f.total}건`))))));
+}
+function taskTable(list, none) {
+  if (!list.length) return h('p', { class: 'empty' }, none);
+  return h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['단계', '작업', '담당', '종료일', '상태', '남은 기간', '완료 기준'].map((t) => h('th', {}, t)))),
+    h('tbody', {}, list.map((t) => h('tr', {}, h('td', { class: 'nw' }, t.phase), h('td', {}, h('strong', {}, t.name), t.group && h('div', { class: 'muted small' }, t.group)), h('td', { class: 'nw' }, t.assignee || '-'), h('td', { class: 'nw' }, t.end ?? '-'), h('td', {}, tag(label(t))),
+      h('td', { class: 'nw' }, t.progress >= 1 ? '완료' : left(t.end)), h('td', {}, t.criteria || '-'))))));
+}
+
+function schedule() {
+  const body = h('div', { class: 'scroll' });
+  const from = Math.min(num(p.start), ...p.tasks.filter((t) => t.start).map((t) => num(t.start))), to = Math.max(num(p.deadline), num(p.expectedEnd ?? p.deadline), ...p.tasks.filter((t) => t.end).map((t) => num(t.end))) + 1;
+  const x = (d) => `${((d - from) / (to - from)) * 100}%`, today = num(p.today);
+  const lane = (a, b, prog, st, tip) => h('div', { class: 'lane' },
+    h('span', { class: 'due', style: { position: 'absolute', top: 0, bottom: 0, left: x(num(p.deadline) + 1), 'border-left': '1.5px solid var(--ink)' } }),
+    a && h('span', { class: `bar ${barClass(st)}`, title: tip, style: { left: x(num(a)), width: `${((num(b) + 1 - num(a)) / (to - from)) * 100}%` } }, h('i', { style: { width: `${prog * 100}%` } })),
+    today >= from && today <= to && h('span', { class: 'now', style: { left: x(today) } }));
+  const draw = () => {
+    const on = p.tasks.filter((t) => (!state.status || label(t) === state.status || t.state === state.status) && (!state.who || (t.assignee || '없음') === state.who) && `${t.name} ${t.group ?? ''}`.toLowerCase().includes(state.q));
+    const line = (cls, name, who, st, a, b, prog) => h('div', { class: `g ${cls}` }, h('span', {}, name), h('span', {}, who), h('span', {}, tag(st)), h('span', { class: 'small' }, a ? `${a} ~ ${b.slice(5)}` : '-'), lane(a, b, prog, st, a && `${name} ${a} ~ ${b}, ${pct(prog)}`));
+    const rows = p.phases.flatMap((f) => {
+      const mine = on.filter((t) => t.phaseId === f.id); if (!mine.length) return [];
+      const seen = new Set();
+      return [line('p', `${f.no}. ${f.name}`, '', f.state, f.start, f.end, f.progress), ...mine.flatMap((t) => {
+        const g = t.groupId !== null && !seen.has(t.groupId) && f.groups.find((k) => k.id === t.groupId); if (g) seen.add(g.id);
+        const row = h('div', { class: `g ${t.groupId === null ? 'l3' : 'l4'}` }, h('span', {}, t.name), h('span', {}, t.assignee || '-'), h('span', {}, tag(label(t))), h('span', { class: 'small' }, t.start && t.end ? `${t.start} ~ ${t.end.slice(5)}` : '-'), lane(t.end && t.start, t.end, t.progress, t.state, `${t.name} ${t.start} ~ ${t.end}, ${pct(t.progress)}`));
+        return g ? [line('s', g.name, '', g.state, g.start, g.end, g.progress), row] : [row];
+      })];
+    });
+    body.replaceChildren(rows.length ? h('div', { class: 'gantt' }, h('div', { class: 'g head' }, h('span', {}, '작업'), h('span', {}, '담당'), h('span', {}, '상태'), h('span', {}, '기간'), monthRow(from, to)), rows) : h('p', { class: 'empty' }, '조건에 맞는 작업이 없습니다.'));
+  };
+  const select = (name, key, options) => h('select', { 'aria-label': name, onchange: (e) => { state[key] = e.target.value; draw(); } }, h('option', { value: '' }, `${name} 전체`), options.map((o) => h('option', { value: o, selected: state[key] === o }, o)));
+  draw();
+  return h('section', { class: 'card' }, h('header', {}, h('div', { class: 'filters' },
+    h('input', { type: 'search', placeholder: '작업 찾기', 'aria-label': '작업 찾기', value: state.q, oninput: (e) => { state.q = e.target.value.trim().toLowerCase(); draw(); } }),
+    select('상태', 'status', ['예정', '진행 중', '승인 요청', '반려', '지연', '완료']), select('담당', 'who', [...p.people, '없음'])),
+  h('div', { class: 'key' }, h('span', {}, h('i', { class: 'v' }), '마감일'), h('span', {}, h('i', { class: 'dash' }), '오늘'), h('span', {}, '진한 부분이 진행률'))), body);
+}
+
+function people() {
+  const hit = (n) => p.tasks.filter((t) => n === '전체' || (t.assignee || '없음') === n);
+  const list = hit(state.person);
+  const count = (s) => list.filter((t) => t.state === s).length;
+  const phases = p.phases.map((f) => {
+    const mine = list.filter((t) => t.phaseId === f.id), on = mine.filter((t) => t.days);
+    const total = on.reduce((a, t) => a + t.days, 0), prog = total ? on.reduce((a, t) => a + t.done, 0) / total : 0;
+    return { no: f.no, name: f.name, total: mine.length, remaining: mine.filter((t) => t.progress < 1).length, progress: prog, start: on.map((t) => t.start).sort()[0], end: on.map((t) => t.end).sort().at(-1),
+      state: prog >= 1 ? '완료' : mine.some((t) => t.overdue) ? '지연' : prog > 0 ? '진행 중' : '예정' };
+  }).filter((f) => f.total);
+  return [
+    h('div', { class: 'people', role: 'group', 'aria-label': '담당자' }, ['전체', ...p.people, ...(hit('없음').length ? ['없음'] : [])].map((n) => h('button', { 'aria-pressed': String(state.person === n), onclick: () => { state.person = n; render(); } }, n === '없음' ? '담당 없음' : n, ` ${hit(n).length}`))),
+    h('div', { class: 'charts' }, h('section', { class: 'card' }, h('header', {}, h('h2', {}, '단계별 진행')), phases.length ? phaseTable(phases) : h('p', { class: 'empty' }, '맡은 작업이 없습니다.')),
+      h('section', { class: 'card' }, h('header', {}, h('h2', {}, '상태별 작업')), donut(Object.fromEntries(['완료', '진행 중', '예정', '지연', '입력 확인', '일정 없음'].map((s) => [s, count(s)]))))),
+    h('section', { class: 'card' }, h('header', {}, h('h2', {}, '작업 목록')), taskTable(list, '맡은 작업이 없습니다.')),
+  ];
+}
+
+function history() {
+  return [h('section', { class: 'card' }, h('header', {}, h('h2', {}, '업데이트 이력')), h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['일시', '올린 사람', '바뀐 내용', '파일'].map((t) => h('th', {}, t)))),
+    h('tbody', {}, p.uploads.map((u) => h('tr', {}, h('td', { class: 'nw' }, when(u.at)), h('td', { class: 'nw' }, u.user),
+      h('td', {}, u.changes ? h('button', { class: 'btn text', onclick: () => dialog('바뀐 내용', (box, close) => box.append(h('h2', {}, '바뀐 내용'), h('p', { class: 'muted' }, `${when(u.at)}, ${u.user}`), changeList(u.changes), h('footer', {}, h('button', { class: 'btn', onclick: close }, '닫기')))) }, changeText(u.changes)) : changeText(null)),
+      h('td', {}, h('a', { href: `/api/projects/${id}/file?upload=${u.id}` }, u.filename)))))))),
+  user.role === 'admin' && h('div', {}, h('button', { class: 'btn danger', onclick: remove }, '프로젝트 삭제'))];
+}
+function remove() {
+  dialog('프로젝트 삭제', (box, close) => {
+    const err = h('p', { class: 'error', role: 'alert' });
+    box.append(h('h2', {}, '프로젝트 삭제'), h('p', {}, `"${p.name}"와 지금까지 올린 엑셀 파일 ${p.uploads.length}개가 모두 삭제되며 되돌릴 수 없습니다.`), err,
+      h('footer', {}, h('button', { class: 'btn', onclick: close }, '취소'), h('button', { class: 'btn danger', onclick: async () => { try { await api('DELETE', `/api/projects/${id}`); location.href = '/dashboard'; } catch (e) { err.textContent = e.message; } } }, '삭제')));
+  });
+}
+
+await load();

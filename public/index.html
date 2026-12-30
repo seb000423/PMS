@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>로그인 · ONE PMS</title>
+<link rel="preload" href="/assets/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+<script type="module" src="/js/index.js"></script>
+</head>
+<body>
+<main class="login">
+  <section class="login-form">
+    <img src="/assets/logo.png" alt="ONE AUTOMATION" width="252" height="26">
+    <h1 id="title">프로젝트 관리 시스템</h1>
+    <p id="lead">계정으로 로그인하세요.</p>
+    <form id="form">
+      <label id="name-field" hidden>이름<input name="name" autocomplete="name" maxlength="40"></label>
+      <label>아이디<input name="login" autocomplete="username" required autocapitalize="none" spellcheck="false"></label>
+      <label>비밀번호<input name="password" type="password" autocomplete="current-password" required></label>
+      <label id="code-field" hidden>설치 코드<input name="code" type="password" autocomplete="off"></label>
+      <p class="error" id="error" role="alert" hidden></p>
+      <button class="btn primary" id="submit">로그인</button>
+    </form>
+  </section>
+  <div class="login-art" aria-hidden="true"></div>
+</main></body>
+</html>

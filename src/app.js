@@ -1,0 +1,186 @@
+// 웹 표준 Request를 받아 Response를 돌려준다. Vercel(api/index.js)과 내 PC(server.js)가 같이 쓴다.
+import { readFile } from 'node:fs/promises';
+import { openDb } from './db.js';
+import { createAuth, hashPassword, checkPassword, sameText } from './auth.js';
+import { parseGantt } from './gantt.js';
+import { XlsxError } from './xlsx.js';
+import { compute, diff } from './schedule.js';
+import { today } from './dates.js';
+
+const TEMPLATE = new URL('../template/gantt-template.xlsx', import.meta.url);
+const MAX_FILE = 4 * 1024 * 1024; // Vercel 함수가 받을 수 있는 크기(4.5MB)보다 작게
+const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
+
+const send = (status, data, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
+const sendFile = (name, buf) => new Response(buf, { headers: { 'content-type': XLSX_TYPE, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+  'content-disposition': `attachment; filename="gantt.xlsx"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16))}` } });
+
+async function body(req, limit) {
+  const tooBig = () => new HttpError(413, `파일은 ${MAX_FILE / 1048576}MB까지 올릴 수 있습니다.`);
+  if (Number(req.headers.get('content-length')) > limit) throw tooBig();
+  const parts = []; let size = 0;
+  for await (const c of req.body ?? []) { size += c.length; if (size > limit) throw tooBig(); parts.push(c); }
+  return Buffer.concat(parts);
+}
+async function json(req) {
+  const raw = await body(req, 20000);
+  try { const v = JSON.parse(raw); if (v && typeof v === 'object') return v; } catch { /* 아래에서 알린다 */ }
+  throw new HttpError(400, '요청 형식이 올바르지 않습니다.');
+}
+const checkNew = (pw) => { if (pw.length < 8 || pw.length > 200) throw new HttpError(400, '비밀번호는 8자 이상으로 정해 주세요.'); };
+async function userInput(b) {
+  const login = String(b.login ?? '').trim(), name = String(b.name ?? '').trim(), pw = String(b.password ?? '');
+  if (!/^[\w.@-]{3,60}$/.test(login)) throw new HttpError(400, '아이디는 영문, 숫자, . _ - @ 로 3자 이상 적어 주세요.');
+  if (!name || name.length > 40) throw new HttpError(400, '이름을 40자 안으로 적어 주세요.');
+  checkNew(pw);
+  return { login, name, hash: await hashPassword(pw) };
+}
+async function upload(req) {
+  const file = await body(req, MAX_FILE);
+  if (!file.length) throw new HttpError(400, '파일이 비어 있습니다.');
+  let filename = '간트차트.xlsx';
+  try { filename = decodeURIComponent(req.headers.get('x-filename') ?? '').replace(/[\\/\x00-\x1f]/g, '').slice(0, 150) || filename; } catch { /* 이름을 못 읽으면 기본 이름을 쓴다 */ }
+  return { file, filename, model: parseGantt(file) };
+}
+const brief = (r) => ({ name: r.name, start: r.start, deadline: r.deadline, expectedEnd: r.expectedEnd, status: r.status, actual: r.actual, tasks: r.tasks.length, phases: r.phases.map((p) => p.name) });
+
+/** setupCode: 첫 관리자를 만들 때 필요한 코드. null이면 코드 없이 만들 수 있다(내 PC 전용) */
+export async function createApp({ url, dir, setupCode = null, secureCookie = false, now = today }) {
+  const db = await openDb({ url, dir });
+  const auth = createAuth(db);
+  const cookie = (token, age) => ({ 'set-cookie': `sid=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${secureCookie ? '; Secure' : ''}` });
+  const token = (req) => /(?:^|;\s*)sid=([\w-]+)/.exec(req.headers.get('cookie') ?? '')?.[1];
+  const needsSetup = async (d = db) => !(await d.get('SELECT 1 AS x FROM users LIMIT 1'));
+  const project = async (id) => {
+    const p = await db.get('SELECT * FROM projects WHERE id = $1', id);
+    if (!p) throw new HttpError(404, '프로젝트를 찾을 수 없습니다. 삭제되었을 수 있습니다.');
+    return { ...p, model: JSON.parse(p.model) };
+  };
+
+  const routes = [
+    ['GET', '/api/session', async ({ user }) => { const setup = !user && (await needsSetup()); return send(200, { user, needsSetup: setup, needsCode: setup && setupCode !== null }); }, 'open'],
+    ['POST', '/api/setup', async ({ req, ip }) => {
+      const b = await json(req);
+      if (setupCode !== null) {
+        if (!setupCode) throw new HttpError(403, '서버 환경 변수에 SETUP_CODE를 넣고 다시 배포해 주세요.');
+        if (await auth.tooMany(`setup|${ip}`)) throw new HttpError(429, '여러 번 틀려 잠시 막았습니다. 10분 뒤에 다시 시도해 주세요.');
+        if (!sameText(String(b.code ?? ''), setupCode)) throw new HttpError(403, '설치 코드가 맞지 않습니다.');
+      }
+      const u = await userInput(b);
+      const id = await db.tx(async (t) => {
+        await t.all('SELECT pg_advisory_xact_lock(726002)');
+        if (!(await needsSetup(t))) throw new HttpError(409, '관리자 계정이 이미 있습니다. 로그인해 주세요.');
+        return (await t.get("INSERT INTO users (login,name,role,hash) VALUES ($1,$2,'admin',$3) RETURNING id", u.login, u.name, u.hash)).id;
+      });
+      return send(200, { ok: true }, cookie(await auth.issue(id), auth.maxAge));
+    }, 'open'],
+    ['POST', '/api/login', async ({ req, ip }) => {
+      const b = await json(req);
+      const r = await auth.login(String(b.login ?? '').trim(), String(b.password ?? '').slice(0, 200), ip);
+      if (r.locked) throw new HttpError(429, '여러 번 틀려 잠시 막았습니다. 10분 뒤에 다시 시도해 주세요.');
+      if (!r.token) throw new HttpError(401, '아이디나 비밀번호가 맞지 않습니다.');
+      return send(200, { ok: true }, cookie(r.token, auth.maxAge));
+    }, 'open'],
+    ['POST', '/api/logout', async ({ req }) => { await auth.logout(token(req)); return send(200, { ok: true }, cookie('', 0)); }, 'open'],
+
+    ['GET', '/api/projects', async () => {
+      const day = now();
+      const rows = await db.all('SELECT p.id, p.model, u.at, u.user_name FROM projects p JOIN uploads u ON u.id = p.upload_id');
+      return send(200, { projects: rows.map((p) => { const { curve, people, ...r } = compute(JSON.parse(p.model), day); return { id: p.id, updatedAt: p.at, updatedBy: p.user_name, ...r }; }) });
+    }],
+    ['POST', '/api/projects', async ({ req, query, user }) => {
+      const up = await upload(req);
+      if (query.has('preview')) {
+        const same = await db.get('SELECT id FROM projects WHERE name = $1 LIMIT 1', up.model.name);
+        return send(200, { summary: brief(compute(up.model, now())), warnings: up.model.warnings, duplicate: Boolean(same) });
+      }
+      const id = await db.tx(async (t) => {
+        const { id: pid } = await t.get('INSERT INTO projects (name, model, upload_id) VALUES ($1,$2,0) RETURNING id', up.model.name, JSON.stringify(up.model));
+        const { id: uid } = await t.get('INSERT INTO uploads (project_id,filename,user_name,at,file) VALUES ($1,$2,$3,$4,$5) RETURNING id', pid, up.filename, user.name, Date.now(), up.file);
+        await t.all('UPDATE projects SET upload_id = $1 WHERE id = $2', uid, pid);
+        return pid;
+      });
+      return send(201, { id });
+    }],
+    ['GET', '/api/projects/:id', async ({ id }) => {
+      const p = await project(id);
+      const uploads = (await db.all('SELECT id, filename, user_name AS "user", at, changes FROM uploads WHERE project_id = $1 ORDER BY id DESC LIMIT 100', p.id))
+        .map((u) => ({ ...u, changes: u.changes ? JSON.parse(u.changes) : null }));
+      return send(200, { id: p.id, version: p.upload_id, uploads, ...compute(p.model, now()) });
+    }],
+    ['PUT', '/api/projects/:id/file', async ({ req, query, id, user }) => {
+      const up = await upload(req);
+      const p = await project(id);
+      const d = diff(p.model, up.model);
+      if (query.has('preview')) return send(200, { version: p.upload_id, diff: d, before: brief(compute(p.model, now())), summary: brief(compute(up.model, now())), warnings: up.model.warnings });
+      await db.tx(async (t) => {
+        const cur = await t.get('SELECT upload_id FROM projects WHERE id = $1 FOR UPDATE', p.id);
+        if (!cur || cur.upload_id !== p.upload_id || cur.upload_id !== Number(query.get('version'))) throw new HttpError(409, '확인하는 사이 다른 사람이 먼저 업데이트했습니다. 파일을 다시 선택해 바뀌는 내용을 확인해 주세요.');
+        const { id: uid } = await t.get('INSERT INTO uploads (project_id,filename,user_name,at,changes,file) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', p.id, up.filename, user.name, Date.now(), JSON.stringify(d), up.file);
+        await t.all('UPDATE projects SET name = $1, model = $2, upload_id = $3 WHERE id = $4', up.model.name, JSON.stringify(up.model), uid, p.id);
+      });
+      return send(200, { ok: true });
+    }],
+    ['GET', '/api/projects/:id/file', async ({ id, query }) => {
+      const p = await project(id);
+      const which = query.has('upload') ? Number(query.get('upload')) : p.upload_id;
+      const f = Number.isSafeInteger(which) && which < 2 ** 31 && (await db.get('SELECT filename, file FROM uploads WHERE id = $1 AND project_id = $2', which, p.id));
+      if (!f) throw new HttpError(404, '파일을 찾을 수 없습니다.');
+      return sendFile(f.filename, f.file);
+    }],
+    ['DELETE', '/api/projects/:id', async ({ id }) => { await project(id); await db.all('DELETE FROM projects WHERE id = $1', id); return send(200, { ok: true }); }, 'admin'],
+    ['GET', '/api/template', async () => sendFile('간트차트_공통양식.xlsx', await readFile(TEMPLATE))],
+
+    ['PUT', '/api/me/password', async ({ req, user }) => {
+      const b = await json(req);
+      const row = await db.get('SELECT hash FROM users WHERE id = $1', user.id);
+      if (!(await checkPassword(String(b.current ?? '').slice(0, 200), row.hash))) throw new HttpError(400, '지금 비밀번호가 맞지 않습니다.');
+      const pw = String(b.password ?? ''); checkNew(pw);
+      await db.all('UPDATE users SET hash = $1 WHERE id = $2', await hashPassword(pw), user.id);
+      await db.all('DELETE FROM sessions WHERE user_id = $1', user.id);
+      return send(200, { ok: true }, cookie(await auth.issue(user.id), auth.maxAge));
+    }],
+    ['GET', '/api/users', async () => send(200, { users: await db.all('SELECT id, login, name, role FROM users ORDER BY role, name') }), 'admin'],
+    ['POST', '/api/users', async ({ req }) => {
+      const b = await json(req); const u = await userInput(b);
+      const made = await db.get('INSERT INTO users (login,name,role,hash) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING id', u.login, u.name, b.role === 'admin' ? 'admin' : 'member', u.hash);
+      if (!made) throw new HttpError(409, '이미 있는 아이디입니다.');
+      return send(201, { ok: true });
+    }, 'admin'],
+    ['PUT', '/api/users/:id/password', async ({ req, id, user }) => {
+      if (id === user.id) throw new HttpError(400, '내 비밀번호는 "내 비밀번호 바꾸기"에서 바꿔 주세요.');
+      const pw = String((await json(req)).password ?? ''); checkNew(pw);
+      if (!(await db.get('UPDATE users SET hash = $1 WHERE id = $2 RETURNING id', await hashPassword(pw), id))) throw new HttpError(404, '계정을 찾을 수 없습니다.');
+      await db.all('DELETE FROM sessions WHERE user_id = $1', id);
+      return send(200, { ok: true });
+    }, 'admin'],
+    ['DELETE', '/api/users/:id', async ({ id, user }) => {
+      if (id === user.id) throw new HttpError(400, '지금 로그인한 계정은 삭제할 수 없습니다.');
+      await db.all('DELETE FROM users WHERE id = $1', id); return send(200, { ok: true });
+    }, 'admin'],
+  ].map(([method, path, run, access = 'user']) => ({ method, run, access, re: new RegExp(`^${path.replace(':id', '(?<id>\\d{1,9})')}$`) }));
+
+  async function handle(req, path, query, ip) {
+    const route = routes.find((r) => r.method === req.method && r.re.test(path));
+    if (!route) throw new HttpError(404, '없는 주소입니다.');
+    // 다른 사이트가 로그인된 브라우저를 이용해 보낸 요청을 막는다.
+    if (req.method !== 'GET' && req.headers.get('x-requested-with') !== 'one-pms') throw new HttpError(403, '허용되지 않은 요청입니다.');
+    const user = await auth.user(token(req));
+    if (route.access !== 'open' && !user) throw new HttpError(401, '로그인이 필요합니다.');
+    if (route.access === 'admin' && user.role !== 'admin') throw new HttpError(403, '관리자만 할 수 있습니다.');
+    return route.run({ req, query, user, ip, id: Number(route.re.exec(path).groups?.id) });
+  }
+
+  return {
+    close: () => db.close(),
+    async fetch(req, { path, ip }) {
+      try { return await handle(req, path, new URL(req.url).searchParams, ip); } catch (e) {
+        const status = e instanceof HttpError ? e.status : e instanceof XlsxError ? 422 : 500;
+        if (status === 500) console.error(e);
+        return send(status, { error: status === 500 ? '서버에서 오류가 났습니다. 잠시 뒤 다시 시도해 주세요.' : e.message });
+      }
+    },
+  };
+}

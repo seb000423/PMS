@@ -1,0 +1,106 @@
+export function h(tag, props = {}, ...kids) {
+  const svg = ['svg', 'path', 'line', 'text', 'circle', 'g', 'rect'].includes(tag);
+  const el = svg ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(props ?? {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'style') for (const [p, x] of Object.entries(v)) el.style.setProperty(p, x);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat(Infinity).filter((k) => k !== null && k !== undefined && k !== false));
+  return el;
+}
+export const $ = (s, root = document) => root.querySelector(s);
+
+export async function api(method, path, body, headers = {}) {
+  const isFile = body instanceof Blob;
+  let res;
+  try {
+    res = await fetch(path, {
+      method, headers: { 'x-requested-with': 'one-pms', ...(body && !isFile ? { 'content-type': 'application/json' } : {}), ...headers },
+      body: body ? (isFile ? body : JSON.stringify(body)) : undefined,
+    });
+  } catch { throw new Error('서버에 연결하지 못했습니다. 서버가 켜져 있는지 확인해 주세요.'); }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && location.pathname !== '/') { location.href = `/?next=${encodeURIComponent(location.pathname)}`; return new Promise(() => {}); }
+  if (!res.ok) throw new Error(data.error ?? '요청을 처리하지 못했습니다.');
+  return data;
+}
+
+export const pct = (n) => `${n > 0.99 && n < 1 ? 99 : n > 0 && n < 0.01 ? 1 : Math.round(n * 100)}%`;
+export const when = (ms) => new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }).format(ms);
+export const num = (iso) => Date.parse(iso) / 864e5;
+export const dday = (n) => (n > 0 ? `D-${n}` : n === 0 ? 'D-DAY' : `${-n}일 지남`);
+const TAG = { 완료: 'done', '진행 중': 'run', 정상: 'run', 지연: 'late', 반려: 'late', '입력 확인': 'late', 주의: 'warn', '승인 요청': 'warn' };
+export const tag = (s) => h('span', { class: `tag ${TAG[s] ?? ''}` }, s);
+export const barClass = (s) => ({ 완료: 'done', '진행 중': 'run', 지연: 'late' }[s] ?? 'todo');
+/** 진행 중인 작업은 엑셀에서 고른 말(승인 요청, 반려)을 그대로 보여준다. */
+export const label = (t) => (t.state === '진행 중' && t.input ? t.input : t.state);
+export const meter = (v, plan) => h('span', { class: 'meter' }, h('i', { style: { width: `${v * 100}%` } }), plan !== undefined && h('b', { style: { left: `calc(${plan * 100}% - 1px)` } }));
+
+/** 달력 눈금. from~to는 1970년부터의 일수 */
+export function months(from, to, max = 9) {
+  const out = []; const d = new Date(from * 864e5);
+  let y = d.getUTCFullYear(), m = d.getUTCMonth();
+  if (d.getUTCDate() > 1) m++;
+  for (;;) {
+    const at = Date.UTC(y, m, 1) / 864e5;
+    if (at > to) break;
+    const x = new Date(at * 864e5);
+    out.push({ at, month: x.getUTCMonth() + 1, year: x.getUTCFullYear() });
+    m++;
+  }
+  const every = Math.ceil(out.length / max);
+  return out.filter((_, i) => i % every === 0).map((o, i) => ({ ...o, text: i === 0 || o.month === 1 ? `${o.year}년 ${o.month}월` : `${o.month}월` }));
+}
+export const monthRow = (from, to) => h('div', { class: 'months' }, months(from, to, 5).map((m) => h('span', { style: { left: `${((m.at - from) / (to - from)) * 100}%` } }, m.text)));
+
+export async function shell({ current, project, views, view }) {
+  const { user } = await api('GET', '/api/session').catch((e) => { document.body.replaceChildren(h('p', { class: 'empty' }, e.message)); return new Promise(() => {}); });
+  if (!user) { location.replace(`/?next=${encodeURIComponent(location.pathname)}`); return new Promise(() => {}); }
+  const link = (href, text, on) => h('a', { href, 'aria-current': on ? 'page' : null }, text);
+  const main = h('main', { class: 'main' });
+  const nav = h('nav', { 'aria-label': '프로젝트 메뉴' });
+  document.body.replaceChildren(h('div', { class: 'shell' },
+    h('aside', { class: 'side' },
+      h('a', { class: 'logo', href: '/dashboard' }, h('img', { src: '/assets/logo.png', alt: 'ONE AUTOMATION', width: 630, height: 65 })),
+      h('nav', { 'aria-label': '주 메뉴' }, link('/dashboard', '전체 현황', current === 'dashboard'), user.role === 'admin' && link('/accounts', '계정 관리', current === 'accounts')),
+      project && h('p', { class: 'group', id: 'side-project' }, '프로젝트'), project && nav,
+      h('div', { class: 'foot' },
+        h('div', { class: 'who' }, user.name),
+        h('button', { class: 'btn text', onclick: changePassword }, '내 비밀번호 바꾸기'),
+        h('button', { class: 'btn text', onclick: async () => { await api('POST', '/api/logout'); location.href = '/'; } }, '로그아웃')))
+    , main));
+  return { user, main, setNav: (items, now) => nav.replaceChildren(...items.map(([id, text]) => link(`#${id}`, text, id === now))) };
+}
+
+export function dialog(title, build) {
+  const box = h('div', { class: 'dlg' });
+  const d = h('dialog', { 'aria-label': title }, box);
+  const close = () => d.close();
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  build(box, close);
+  d.showModal();
+  return d;
+}
+
+export function formDialog(title, fields, submitText, run) {
+  dialog(title, (box, close) => {
+    const err = h('p', { class: 'error', role: 'alert', hidden: true });
+    const ok = h('button', { class: 'btn primary' }, submitText);
+    box.append(h('h2', {}, title), h('form', { onsubmit: async (e) => {
+      e.preventDefault(); ok.disabled = true; err.hidden = true;
+      try { await run(Object.fromEntries(new FormData(e.target))); close(); } catch (x) { err.textContent = x.message; err.hidden = false; }
+      ok.disabled = false;
+    } }, fields, err, h('footer', {}, h('button', { class: 'btn', type: 'button', onclick: close }, '취소'), ok)));
+  });
+}
+export const field = (text, props) => h('label', {}, text, h('input', { required: true, ...props }));
+function changePassword() {
+  formDialog('내 비밀번호 바꾸기', [
+    field('지금 비밀번호', { name: 'current', type: 'password', autocomplete: 'current-password' }),
+    field('새 비밀번호 (8자 이상)', { name: 'password', type: 'password', minlength: 8, autocomplete: 'new-password' }),
+  ], '바꾸기', (v) => api('PUT', '/api/me/password', v));
+}
+export const failed = (main, e) => main.replaceChildren(h('div', { class: 'card empty' }, h('p', {}, e.message), h('p', {}, h('a', { href: '/dashboard' }, '전체 현황으로 가기'))));
