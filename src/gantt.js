@@ -113,7 +113,7 @@ export function parseGantt(buffer) {
   // 설정 시트
   const cfg = wb.sheet('설정');
   let statuses = DEFAULT_STATUSES;
-  let holidays = [];
+  let holidays = [], holidayNames = {};
   let people = [];
   if (cfg) {
     const list = (label, limit) => {
@@ -123,7 +123,8 @@ export function parseGantt(buffer) {
     const all = list('상태', 30), blank = all.findIndex(([n]) => !str(n));
     const st = all.slice(0, blank < 0 ? 30 : blank).map(([n, v]) => [str(n), typeof v === 'number' ? v : 0]);
     if (st.length >= 3) statuses = st;
-    holidays = list('휴일 날짜', Math.max(56, cfg.lastRow)).map(([d]) => parseDate(d)).filter(Boolean);
+    const off = list('휴일 날짜', Math.max(56, cfg.lastRow)).map(([d, n]) => [parseDate(d), str(n)]).filter(([d]) => d);
+    holidays = off.map(([d]) => d); holidayNames = Object.fromEntries(off);
     people = list('담당자 목록', Math.max(40, cfg.lastRow)).map(([n]) => str(n)).filter((n) => n && n !== '전체' && n !== '없음');
   } else warnings.push('"설정" 시트가 없어 휴일을 빼지 못했고 상태별 진행률은 기본값을 썼습니다.');
 
@@ -132,6 +133,6 @@ export function parseGantt(buffer) {
   return {
     name, start, deadline,
     baseDate: base.formula ? null : parseDate(base.value),
-    statuses, holidays, people, rows, warnings, columns: extras.map((x) => x.label),
+    statuses, holidays, holidayNames, people, rows, warnings, columns: extras.map((x) => x.label),
   };
 }
