@@ -6,8 +6,8 @@
 
 1. Vercel에서 **Add New > Project**를 눌러 이 GitHub 레포를 가져옵니다. 설정은 그대로 두고, Environment Variables에 `SETUP_CODE`를 추가합니다. 값은 남이 짐작할 수 없는 긴 문장으로 정합니다.
 2. **Deploy**를 누릅니다. 아직 데이터베이스가 없어서 화면에 안내 문구가 나오는 것이 정상입니다.
-3. 프로젝트의 **Storage**에서 **Neon**(Postgres)을 만들어 이 프로젝트에 연결합니다. 지역은 Singapore를 고릅니다. `DATABASE_URL`은 자동으로 들어갑니다.
-4. **Deployments**에서 가장 최근 배포를 **Redeploy**합니다.
+3. 프로젝트의 **Storage**에서 **Neon**(Postgres)을 만들어 이 프로젝트에 연결합니다. 지역은 Singapore를 고르고 Auth는 끕니다. Connection Name은 비워 두어야 `DATABASE_URL`이라는 이름으로 들어갑니다. **Environment Variables**에 `SETUP_CODE`와 `DATABASE_URL`이 둘 다 있는지 확인합니다.
+4. **Deployments**에서 가장 최근 배포를 **Redeploy**합니다. 환경 변수는 다시 배포해야 적용됩니다.
 5. 사이트를 열고 `SETUP_CODE` 값을 입력해 첫 관리자 계정을 만듭니다. 표는 자동으로 만들어집니다.
 
 이후에는 `main`에 올릴 때마다 자동으로 배포됩니다. 미리보기 배포도 같은 데이터베이스를 쓰므로, 나누려면 Neon을 연결할 때 Preview 브랜치 만들기를 켭니다.
