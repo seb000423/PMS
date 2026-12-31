@@ -41,8 +41,8 @@ input, select { min-height: 34px; padding: 0 12px; border: 1px solid #d3d3cf; bo
 .arm { position: absolute; z-index: -1; right: 0; bottom: 0; width: min(62.5vw, 100vh); aspect-ratio: 1; pointer-events: none; user-select: none; }
 .arm img, .arm canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; } .arm img { transition: opacity .6s; } .wait .arm img, .draw .arm img { opacity: 0; } .ready .arm canvas { opacity: 0; transition: opacity .3s .6s; }
 .login-body { visibility: hidden; opacity: 0; translate: 0 8px; } .ready .login-body { visibility: visible; opacity: 1; translate: none; transition: opacity .6s, translate .6s; }
-.login-form { width: min(368px, 33vw); } .login-form > img { display: block; height: auto; }
-.login-form h1 { margin-top: 36px; font-size: 32px; font-weight: 660; } .login-form h1 span { font-size: .72em; font-weight: 500; color: #4b5357; letter-spacing: -.01em; white-space: nowrap; } .login-form h1 + p { margin-top: 8px; color: var(--ink-2); font-size: 15px; }
+.login-form { width: min(368px, 33vw); } .login-form > img { display: block; max-width: 100%; height: auto; }
+.login-form h1 { margin-top: 20px; font-size: 18px; font-weight: 550; color: #4b5357; letter-spacing: -.01em; } .login-form h1 + p { margin-top: 8px; color: var(--ink-2); font-size: 15px; }
 form { display: grid; gap: 14px; }
 .login-form form { margin-top: 34px; gap: 22px; }
 label { display: grid; gap: 6px; font-weight: 550; }
@@ -289,7 +289,7 @@ dialog.wide { width: min(1280px, calc(var(--vw) - 32px)); } .wide .plot { height
   table.tasks tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; } .tasks td { order: 2; flex: 0 0 calc(33% - 6px); } .tasks td:first-child, .tasks td:nth-child(2), .tasks td:nth-child(5) { order: 1; flex: none; } .tasks td:nth-child(2) { flex: 1 1 0; min-width: 0; } .tasks td:nth-child(2)::before, .tasks td:nth-child(5)::before { display: none !important; } .tasks td:nth-child(n+7) { order: 3; flex: 1 1 100%; }
   .gantt-scroll { max-height: none; overflow: visible; margin: 0; padding: 0; } .gantt { min-width: 0; } .gantt .g { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 8px 0; } .gantt .g.head, .gantt .g .due, .gantt .g .wk { display: none; } .gantt .g > :first-child, .gantt .l3 > :first-child, .gantt .g.s > :first-child { position: static; padding: 0; } .gantt .l4 > :first-child { padding: 0 0 0 12px; } .gantt .g.p { margin: 0 -8px; padding: 8px; } .gantt .g > .when { grid-column: 1; color: var(--ink-3); } .gantt .l4 > .when { padding-left: 12px; } .gantt .lane { grid-column: 1 / -1; min-height: 14px; background: #f3f3f1; border-radius: 3px; margin-top: 2px; } .gantt .bar { height: 8px; margin-top: -4px; }
   .filters { width: 100%; } .filters input { flex: 1 1 100%; } .filters select { flex: 1; } .gantt-tools .key { display: none; }
-  .login { justify-content: center; align-items: flex-start; padding: 13vh 24px 32px; } .login-form { width: min(100%, 370px); } .login-form h1 { margin-top: 30px; font-size: 27px; } .arm { width: 62vh; right: -21vh; bottom: -31vh; }
+  .login { justify-content: center; align-items: flex-start; padding: 13vh 24px 32px; } .login-form { width: min(100%, 370px); } .login-form > img { width: min(100%, 290px); } .login-form h1 { margin-top: 14px; font-size: 17px; } .arm { width: 62vh; right: -21vh; bottom: -31vh; }
   @media (max-height: 700px) { .login { padding-top: 7vh; } .arm { bottom: -39vh; } }
 }
 @media (max-width: 480px) { .triple { grid-template-columns: 1fr 1fr; } .donut { grid-template-columns: 1fr; } .compare { grid-template-columns: 1fr; } }
