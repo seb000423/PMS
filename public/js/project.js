@@ -3,6 +3,7 @@ import { openUpload, changeList, changeText } from './upload.js';
 import { sCurve, donut } from './charts.js';
 import { calendarCard, showTask, showTasks } from './calendar.js';
 import { addTask, editProject, quickStatus } from './edit.js';
+import { fileCell, lostFiles } from './files.js';
 
 const id = Number(location.pathname.split('/').pop());
 const LOAD = [['완료', 'done'], ['진행 중', 'run'], ['지연', 'late'], ['예정', 'todo'], ['확인 필요', 'warn', ['입력 확인', '일정 없음']]];
@@ -67,7 +68,7 @@ function overview() {
     h('div', { class: 'charts even' },
       h('section', { class: 'card' }, h('header', {}, h('h2', {}, '담당자별 업무량'), h('div', { class: 'key' }, LOAD.map(([n, cls, of]) => { const list = p.tasks.filter((t) => (of ? of.includes(t.state) : t.state === n)); return (list.length > 0 || !of) && h('button', { disabled: !list.length, 'aria-label': `${n} 작업 ${list.length}건 보기`, onclick: () => openList(`${n} 작업`, list) }, h('i', { class: `sq ${cls}` }), n, h('b', {}, String(list.length))); }))), workload()),
       h('section', { class: 'card' }, h('header', {}, h('h2', {}, '계획 대비 진행률'), h('div', { class: 'key' }, h('span', {}, h('i', { class: 'lineplan' }), '계획 ', h('b', {}, pct(p.plan))), h('span', {}, h('i', { class: 'lineact' }), '실제 ', h('b', {}, pct(p.actual))), h('button', { class: 'tool', 'aria-label': '계획 대비 진행률 크게 보기', title: '크게 보기', onclick: () => wide('계획 대비 진행률', () => sCurve(p)) }, expandIcon()))), sCurve(p))),
-    h('section', { class: 'card' }, h('header', {}, h('h2', {}, '단계별 계획과 실제'), h('div', { class: 'key' }, h('span', {}, h('i', { class: 'tick' }), '계획'), h('span', {}, h('i', { class: 'bact' }), '실제'))), phaseTable(p.phases, p.tasks)),
+    h('section', { class: 'card' }, h('header', {}, h('h2', {}, '단계별 계획과 실제'), h('div', { class: 'key' }, lostFiles(p, load), h('span', {}, h('i', { class: 'tick' }), '계획'), h('span', {}, h('i', { class: 'bact' }), '실제'))), phaseTable(p.phases, p.tasks)),
   ];
 }
 
@@ -104,28 +105,29 @@ function planBars(x) {
 }
 /** 단계와 세부 작업을 한 표에 두어 열이 어긋나지 않게 한다. */
 function phaseTable(list, tasks) {
-  const body = h('tbody', {}), extra = p.columns, base = 836, wide = base + extra.length * 110, open = (f) => risks({ tasks: tasks.filter((t) => t.phaseId === f.id), actual: 0, plan: 0 });
-  const cols = [22, 19.5, 20, 9, 8.5, 21].map((w) => (w * base) / wide).concat(extra.map(() => 11000 / wide));
+  const body = h('tbody', {}), extra = p.columns, base = 1036, wide = base + extra.length * 110, open = (f) => risks({ tasks: tasks.filter((t) => t.phaseId === f.id), actual: 0, plan: 0 });
+  const cols = [19, 19.5, 15.5, 16, 7.5, 7, 15.5].map((w) => (w * base) / wide).concat(extra.map(() => 11000 / wide));
   const period = (x) => (x.start && x.end ? `${x.start} ~ ${x.end}` : '-');
-  const row = (cls, first, x, st, last, more, props) => h('tr', { class: cls, ...props }, h('td', {}, first), h('td', { class: 'nw' }, period(x)), h('td', { class: 'nw' }, planBars(x)),
+  const row = (cls, first, out, x, st, last, more, props) => h('tr', { class: cls, ...props }, h('td', {}, first), h('td', {}, out), h('td', { class: 'nw' }, period(x)), h('td', { class: 'nw' }, planBars(x)),
     h('td', {}, typeof st === 'string' ? tag(st) : st), h('td', { class: 'nw' }, x.progress >= 1 ? '완료' : x.over ? h('span', { class: 'bad' }, `${x.over}일 지남`) : left(x.end)), h('td', {}, last), more);
   const details = (f) => {
     const mine = tasks.filter((t) => t.phaseId === f.id), seen = new Set(), groups = p.phases.find((x) => x.id === f.id).groups;
-    if (!mine.length) return [h('tr', { class: 'sub' }, h('td', { colspan: 6 + extra.length, class: 'muted' }, '등록된 작업 없음'))];
+    if (!mine.length) return [h('tr', { class: 'sub' }, h('td', { colspan: 7 + extra.length, class: 'muted' }, '등록된 작업 없음'))];
     return mine.flatMap((t) => {
       const g = t.groupId !== null && !seen.has(t.groupId) && groups.find((x) => x.id === t.groupId); if (g) seen.add(g.id);
-      const line = row(`sub ${t.groupId === null ? '' : 'in'}`, whoTask(t), t, status(t), t.criteria || '-', extra.map((k) => h('td', {}, t.extra[k] ?? '-')));
-      return g ? [h('tr', { class: 'sub grp' }, h('td', { colspan: 6 + extra.length }, g.name)), line] : [line];
+      const line = row(`sub ${t.groupId === null ? '' : 'in'}`, whoTask(t), fileCell({ p, t, onDone: load, open: () => detail(t) }), t, status(t), t.criteria || '-', extra.map((k) => h('td', {}, t.extra[k] ?? '-')));
+      return g ? [h('tr', { class: 'sub grp' }, h('td', { colspan: 7 + extra.length }, g.name)), line] : [line];
     });
   };
+  const has = (f) => { const n = tasks.filter((t) => t.phaseId === f.id).reduce((a, t) => a + t.files.length, 0); return n > 0 && h('span', { class: 'muted' }, `파일 ${n}개`); };
   const block = (f) => { const k = open(f), more = [f.state !== '지연' && k.late.length && `지연 ${k.late.length}`, k.waiting.length && `승인 대기 ${k.waiting.length}`, k.nobody.length && `미지정 ${k.nobody.length}`].filter(Boolean); return [`${f.remaining} / ${f.total}건`, more.length > 0 && h('span', { class: 'muted' }, ` · ${more.join(' · ')}`)]; };
   const draw = () => { body.replaceChildren(...list.flatMap((f) => {
     const on = state.open.has(f.id);
     const flip = () => { state.open[on ? 'delete' : 'add'](f.id); draw(); body.querySelector(`[data-phase="${f.id}"]`).focus({ preventScroll: true }); };
-    return [row(`phase ${on ? 'on' : ''}`, h('button', { class: 'fold', 'data-phase': f.id, 'aria-expanded': String(on) }, `${f.no}. ${f.name}`), { ...f, over: open(f).days }, f.state, block(f), extra.map(() => h('td', {})), { onclick: flip }), ...(on ? details(f) : [])];
+    return [row(`phase ${on ? 'on' : ''}`, h('button', { class: 'fold', 'data-phase': f.id, 'aria-expanded': String(on) }, `${f.no}. ${f.name}`), has(f), { ...f, over: open(f).days }, f.state, block(f), extra.map(() => h('td', {})), { onclick: flip }), ...(on ? details(f) : [])];
   })); cards(table); };
   const table = h('table', { class: 'phases', style: { 'min-width': `${wide}px` } }, h('colgroup', {}, cols.map((w) => h('col', { style: { width: `${w}%` } }))),
-    h('thead', {}, h('tr', {}, ['단계 / 담당자 · 작업', '기간', '실제 / 계획', '상태', '남은 기간', '남은 작업 · 완료 기준', ...extra].map((t) => h('th', {}, t)))), body);
+    h('thead', {}, h('tr', {}, ['단계 / 담당자 · 작업', '산출물', '기간', '실제 / 계획', '상태', '남은 기간', '남은 작업 · 완료 기준', ...extra].map((t) => h('th', {}, t)))), body);
   draw();
   return h('div', { class: 'scroll' }, table);
 }
@@ -233,7 +235,7 @@ async function restore(u) {
 function remove() {
   dialog('프로젝트 삭제', (box, close) => {
     const err = h('p', { class: 'error', role: 'alert' });
-    box.append(h('h2', {}, '프로젝트 삭제'), h('p', {}, `"${p.name}"와 지금까지 올린 엑셀 파일 ${p.uploads.length}개가 모두 삭제되며 되돌릴 수 없습니다.`), err,
+    box.append(h('h2', {}, '프로젝트 삭제'), h('p', {}, `"${p.name}"와 지금까지 올린 엑셀 파일 ${p.uploads.length}개, 첨부한 산출물 ${p.tasks.reduce((a, t) => a + t.files.length, p.lostFiles.length)}개가 모두 삭제되며 되돌릴 수 없습니다.`), err,
       h('footer', {}, h('button', { class: 'btn', onclick: close }, '취소'), h('button', { class: 'btn danger', onclick: async () => { try { await api('DELETE', `/api/projects/${id}`); location.href = '/dashboard'; } catch (e) { err.textContent = e.message; } } }, '삭제')));
   });
 }
