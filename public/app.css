@@ -35,7 +35,7 @@ input, select { min-height: 34px; padding: 0 12px; border: 1px solid #d3d3cf; bo
 .open .stage, .ready .stage { clip-path: inset(0); } .open .stage { transition: clip-path .72s cubic-bezier(.7, 0, .2, 1); }
 .intro { position: fixed; inset: 0; pointer-events: none; } .intro img { position: absolute; left: 50%; top: 50%; translate: -50% -46px; transition: opacity .25s; }
 .intro i { position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: #04141b; clip-path: inset(0 calc(50% - 126px)); transition: clip-path .52s cubic-bezier(.7, 0, .2, 1); }
-.wait .intro i { background: linear-gradient(90deg, transparent, #04141b 35% 65%, transparent) no-repeat 50% 0 / 252px 1px; animation: sweep 1.4s cubic-bezier(.5, 0, .5, 1) infinite; }
+.wait .intro i { background: linear-gradient(90deg, transparent, #04141b 35% 65%, transparent) no-repeat 50% 0 / 252px 1px; animation: sweep 1.34s cubic-bezier(.5, 0, .5, 1) infinite; }
 @keyframes sweep { from { background-position-x: calc(50% - 252px); } to { background-position-x: calc(50% + 252px); } }
 .line .intro i, .open .intro i { clip-path: inset(0); } .open .intro img { opacity: 0; } .ready .intro { display: none; }
 .login { position: relative; min-height: 100vh; display: grid; align-items: center; padding: 32px clamp(24px, 7vw, 120px); visibility: hidden; opacity: 0; translate: 0 12px; }
