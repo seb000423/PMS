@@ -180,6 +180,26 @@ test('로그인, 등록, 업데이트, 권한', async (t) => {
   assert.deepEqual([got.rows[2].status, got.rows[4].assignee], ['완료', '담당자 1']);
   assert.equal((await save(after.version, { tasks: [{ row: 16, status: '없는 상태' }] })).status, 422);
   assert.equal((await call(null, 'PATCH', path, { version: after.version, edits: {} })).status, 401);
+  // 되돌리기: 방금 고친 것만 돌아가고, 다른 사람이나 지난 화면에서는 되돌리지 못한다.
+  const redo = (who, body) => call(who, 'POST', `${path}/restore`, body), now = async () => (await call(member, 'GET', path)).data;
+  assert.equal((await redo(admin, { version: after.version, undo: true })).status, 404);
+  assert.equal((await redo(member, { version: p.version, undo: true })).status, 409);
+  assert.equal((await redo(member, { version: after.version, undo: true })).status, 200);
+  let back = await now();
+  assert.deepEqual([back.counts['완료'], back.uploads.length, back.uploads[0].changes.changed.length], [2, 3, 1]);
+  assert.equal((await redo(member, { version: back.version, undo: true })).status, 404);
+  // 고친 것이 한 번뿐이면 되돌린 뒤 이력에도 남지 않는다.
+  await call(admin, 'PATCH', path, { version: back.version, edits: { tasks: [{ row: 21, assignee: '새 사람' }] } });
+  assert.equal((await redo(admin, { version: (await now()).version, undo: true })).status, 200);
+  assert.equal((await now()).version, back.version);
+  // 복원: 미리 보여주고, 새 이력으로 남는다.
+  const first = back.uploads.at(-1).id;
+  const seen = await redo(member, { version: back.version, upload: first, preview: true });
+  assert.ok(seen.data.diff.count > 0); assert.equal((await now()).version, back.version);
+  assert.equal((await redo(member, { version: back.version, upload: first })).status, 200);
+  back = await now(); assert.deepEqual([back.uploads.length, back.uploads[0].web], [4, true]);
+  assert.equal((await redo(member, { version: back.version, upload: first, preview: true })).data.diff.count, 0);
+  assert.equal((await redo(member, { version: back.version, upload: 99999 })).status, 404);
   const made = await call(member, 'POST', '/api/projects/new', { name: '웹 프로젝트', start: '2027-02-01', deadline: '2027-06-30' });
   assert.equal(made.status, 201); assert.equal((await call(member, 'GET', `/api/projects/${made.data.id}`)).data.name, '웹 프로젝트');
 

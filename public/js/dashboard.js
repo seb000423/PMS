@@ -64,7 +64,7 @@ function projectCard(p) {
     h('div', { class: 'stackbar', role: 'img', 'aria-label': parts.map(([n, , v]) => `${n} ${v}건`).join(', ') }, parts.filter(([, , n]) => n).map(([, k, n]) => h('i', { class: k, style: { flex: `${n} 0 0` } }))),
     h('div', { class: 'key' }, parts.map(([n, k, v]) => h('button', { disabled: !v, 'aria-label': `${p.name} ${n} 작업 ${v}건 보기`, onclick: () => showTasks(`${p.name} · ${n}`, p.tasks.filter((t) => (n === '확인 필요' ? ['입력 확인', '일정 없음'].includes(t.state) : t.state === n)), (t) => t.phase, (t) => showTask(t, p, { link: true, onDone: load })) }, h('i', { class: k }), `${n} ${v}`))),
     h('dl', { class: 'facts' },
-      cell('기간', h('span', { class: 'range' }, h('span', {}, `${p.start} ~`), ' ', h('span', {}, p.deadline))), cell('완료 예정', p.expectedEnd ?? '-', p.slip > 0 && p.status !== '완료' && badge(`+${p.slip}일`)),
+      cell('기간', h('span', { class: 'range' }, h('span', {}, `${p.start} ~`), ' ', h('span', {}, p.deadline))), cell('완료 예정일', p.expectedEnd ?? '-', p.slip > 0 && p.status !== '완료' && badge(`+${p.slip}일`)),
       cell('기간 경과', pct(passed / days)), cell('마감', p.status === '완료' ? '완료' : due(p.daysLeft))));
 }
 

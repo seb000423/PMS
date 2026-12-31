@@ -156,14 +156,44 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
         ? await db.get('SELECT file FROM uploads WHERE project_id = $1 AND id < $2 ORDER BY id DESC LIMIT 1', p.id, cur.id) : null;
       const d = diff(last ? parseGantt(last.file) : p.model, model);
       const before = brief(compute(p.model, now())), after = brief(compute(model, now()));
+      let saved;
       await db.tx(async (t) => {
         const lock = await t.get('SELECT upload_id FROM projects WHERE id = $1 FOR UPDATE', p.id);
         if (lock?.upload_id !== version) throw conflict();
-        const { id: uid } = await t.get('INSERT INTO uploads (project_id,filename,user_name,at,changes,file,web) VALUES ($1,$2,$3,$4,$5,$6,TRUE) RETURNING id', p.id, cur.filename, user.name, Date.now(), JSON.stringify(d), file);
+        const { id: uid } = await t.get('INSERT INTO uploads (project_id,filename,user_name,at,changes,file,web,undo) VALUES ($1,$2,$3,$4,$5,$6,TRUE,$7) RETURNING id', p.id, cur.filename, user.name, Date.now(), JSON.stringify(d), file, cur.file);
         if (last) await t.all('DELETE FROM uploads WHERE id = $1', cur.id);
+        await t.all('UPDATE uploads SET undo = NULL WHERE project_id = $1 AND id <> $2 AND undo IS NOT NULL', p.id, uid);
+        saved = uid;
         await t.all('UPDATE projects SET name = $1, model = $2, upload_id = $3 WHERE id = $4', model.name, JSON.stringify(model), uid, p.id);
       });
-      return send(200, { ok: true, changed: true, before, after });
+      return send(200, { ok: true, changed: true, version: saved, before, after });
+    }],
+    // undo: 방금 웹에서 고친 것을 되돌린다. upload: 이력의 그 엑셀로 되돌린다. preview면 바뀔 내용만 알려준다.
+    ['POST', '/api/projects/:id/restore', async ({ req, id, user }) => {
+      const { version, undo, upload: which, preview } = await json(req);
+      const conflict = () => new HttpError(409, '그사이 내용이 바뀌어 되돌리지 못했습니다. 새로고침한 뒤 다시 시도해 주세요.');
+      const p = await project(id);
+      if (p.upload_id !== version) throw conflict();
+      const cur = await db.get('SELECT * FROM uploads WHERE id = $1', p.upload_id);
+      if (!cur) throw conflict();
+      const old = undo ? null : Number.isSafeInteger(which) && which < 2 ** 31 && (await db.get('SELECT filename, file FROM uploads WHERE id = $1 AND project_id = $2', which, p.id));
+      const file = undo ? cur.user_name === user.name && cur.undo : old && old.file;
+      if (!file) throw new HttpError(404, '되돌릴 내용을 찾을 수 없습니다.');
+      const model = parseGantt(file), d = diff(p.model, model);
+      if (preview) return send(200, { diff: d });
+      if (!undo && d.count === 0) return send(200, { ok: true, changed: false });
+      // 되돌리기로 앞의 기록과 똑같아지면 이력도 그 줄로 돌아간다.
+      const prev = undo ? await db.get('SELECT id, file FROM uploads WHERE project_id = $1 AND id < $2 ORDER BY id DESC LIMIT 1', p.id, cur.id) : null;
+      const since = prev && diff(parseGantt(prev.file), model);
+      await db.tx(async (t) => {
+        const lock = await t.get('SELECT upload_id FROM projects WHERE id = $1 FOR UPDATE', p.id);
+        if (lock?.upload_id !== version) throw conflict();
+        let uid = prev?.id;
+        if (!prev || since.count) uid = (await t.get('INSERT INTO uploads (project_id,filename,user_name,at,changes,file,web) VALUES ($1,$2,$3,$4,$5,$6,TRUE) RETURNING id', p.id, old ? old.filename : cur.filename, user.name, Date.now(), JSON.stringify(since ?? d), file)).id;
+        if (prev) await t.all('DELETE FROM uploads WHERE id = $1', cur.id);
+        await t.all('UPDATE projects SET name = $1, model = $2, upload_id = $3 WHERE id = $4', model.name, JSON.stringify(model), uid, p.id);
+      });
+      return send(200, { ok: true, changed: true });
     }],
     ['GET', '/api/projects/:id/file', async ({ id, query }) => {
       const p = await project(id);

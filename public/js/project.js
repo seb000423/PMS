@@ -1,4 +1,4 @@
-import { h, api, shell, failed, dialog, pct, tag, tags, inState, label, barClass, meter, num, dday, when, monthRow, tidy, scrollList, person, setEveryone } from './common.js';
+import { h, api, shell, cards, toast, failed, dialog, pct, tag, tags, inState, label, barClass, meter, num, dday, when, monthRow, tidy, scrollList, person, setEveryone } from './common.js';
 import { openUpload, changeList, changeText } from './upload.js';
 import { sCurve, donut } from './charts.js';
 import { calendarCard, showTask, showTasks } from './calendar.js';
@@ -8,7 +8,7 @@ const id = Number(location.pathname.split('/').pop());
 const LOAD = [['완료', 'done'], ['진행 중', 'run'], ['지연', 'late'], ['예정', 'todo']];
 const VIEWS = [['overview', '종합 현황'], ['schedule', '일정 (간트)'], ['calendar', '일정 (캘린더)'], ['people', '담당자별 작업'], ['history', '업데이트 이력']];
 const { user, main, setNav } = await shell({ project: true });
-let p, state = { status: '', who: '', q: '', person: '전체', month: null, open: new Set() };
+let p, state = { status: '', who: '', q: '', person: '전체', month: null, open: new Set(), fold: new Set() };
 addEventListener('hashchange', () => { if (p) render(); });
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { if (e.defaultPrevented) return; e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f && p && !document.querySelector('dialog')) update(f); });
@@ -25,7 +25,7 @@ function render() {
       h('div', {}, h('div', { class: 'title' }, h('h1', {}, p.name), tag(p.status)),
         h('p', { class: 'sub' }, `최근 업데이트 ${when(up.at)}`, p.fixedDate && ` · 기준일 ${p.today} 고정`,
           p.warnings.length > 0 && [' · ', h('button', { class: 'linkish', onclick: showWarnings }, `엑셀 확인 필요 ${p.warnings.length}건`)])),
-      h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => editProject({ p, onDone: load }) }, '프로젝트 편집'),
+      h('div', { class: 'actions' }, h('button', { class: 'btn', onclick: () => editProject({ p, onDone: load, onRemove: user.role === 'admin' && remove }) }, '프로젝트 편집'),
         h('a', { class: 'btn', href: `/api/projects/${id}/file` }, '지금 엑셀 받기'), h('button', { class: 'btn', onclick: () => update() }, '엑셀로 업데이트'), view !== 'schedule' && view !== 'calendar' && addButton())),
     h('div', { class: 'stack' },
       { overview, schedule, calendar, people, history }[view]()));
@@ -88,7 +88,7 @@ function workload() {
     h('span', { class: 'load-bar' }, LOAD.map(([k, c]) => { const list = part(r, k); return list.length > 0 && h('button', { class: c, title: `${r.n || '미지정'} · ${k} ${list.length}건`, 'aria-label': `${r.n || '미지정'} ${k} 작업 ${list.length}건 보기`, style: { width: `${(list.length / max) * 100}%` }, onclick: () => openList(`${r.n || '미지정'} · ${k}`, list) }, String(list.length)); })),
     h('b', {}, `${r.mine.length}건`))));
 }
-function md(iso) { return iso.slice(5).replace('-', '.'); }
+function md(iso) { return iso.slice(5); }
 function taskBox(title, list, date, remain, none, tone) {
   return h('section', { class: 'card taskbox' }, h('header', {}, h('h2', {}, title), h('b', { class: list.length ? tone ?? '' : '' }, `${list.length}건`)),
       list.length ? scrollList('ul', { class: 'list', tabindex: list.length > 5 ? 0 : null, 'aria-label': title }, list.map((t) => h('li', {},
@@ -117,58 +117,74 @@ function phaseTable(list, tasks) {
       return g ? [h('tr', { class: 'sub grp' }, h('td', { colspan: 6 + extra.length }, g.name)), line] : [line];
     });
   };
-  const draw = () => body.replaceChildren(...list.flatMap((f) => {
+  const draw = () => { body.replaceChildren(...list.flatMap((f) => {
     const on = state.open.has(f.id);
     const flip = () => { state.open[on ? 'delete' : 'add'](f.id); draw(); body.querySelector(`[data-phase="${f.id}"]`).focus({ preventScroll: true }); };
     return [row(`phase ${on ? 'on' : ''}`, h('button', { class: 'fold', 'data-phase': f.id, 'aria-expanded': String(on) }, `${f.no}. ${f.name}`), f, f.state, `${f.remaining} / ${f.total}건`, extra.map(() => h('td', {})), { onclick: flip }), ...(on ? details(f) : [])];
-  }));
+  })); cards(table); };
+  const table = h('table', { class: 'phases', style: { 'min-width': `${wide}px` } }, h('colgroup', {}, cols.map((w) => h('col', { style: { width: `${w}%` } }))),
+    h('thead', {}, h('tr', {}, ['단계 / 담당자 · 작업', '기간', '계획 · 실제', '상태', '남은 기간', '남은 작업 · 완료 기준', ...extra].map((t) => h('th', {}, t)))), body);
   draw();
-  return h('div', { class: 'scroll' }, h('table', { class: 'phases', style: { 'min-width': `${wide}px` } }, h('colgroup', {}, cols.map((w) => h('col', { style: { width: `${w}%` } }))),
-    h('thead', {}, h('tr', {}, ['단계 / 담당 · 작업', '기간', '계획 · 실제', '상태', '남은 기간', '남은 작업 · 완료 기준', ...extra].map((t) => h('th', {}, t)))), body));
+  return h('div', { class: 'scroll' }, table);
 }
 function taskTable(list, none) {
   if (!list.length) return h('p', { class: 'empty' }, none);
-  return h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['담당', '작업', '단계', '종료일', '상태', '남은 기간', '완료 기준', ...p.columns].map((t) => h('th', {}, t)))),
+  return h('div', { class: 'scroll' }, cards(h('table', { class: 'tasks' }, h('thead', {}, h('tr', {}, ['담당자', '작업', '단계', '종료일', '상태', '남은 기간', '완료 기준', ...p.columns].map((t) => h('th', {}, t)))),
     h('tbody', {}, list.map((t) => h('tr', {}, h('td', { class: 'nw' }, person(t.assignee)), h('td', {}, taskName(t), t.group && h('div', { class: 'muted small' }, t.group)), h('td', { class: 'nw' }, t.phase), h('td', { class: 'nw' }, t.end ?? '-'), h('td', {}, status(t)),
-      h('td', { class: 'nw' }, t.progress >= 1 ? '완료' : left(t.end)), h('td', {}, t.criteria || '-'), p.columns.map((c) => h('td', {}, t.extra[c] ?? '-')))))));
+      h('td', { class: 'nw' }, t.progress >= 1 ? '완료' : left(t.end)), h('td', {}, t.criteria || '-'), p.columns.map((c) => h('td', {}, t.extra[c] ?? '-'))))))));
 }
 
+/** 맡은 작업이 있는 담당자만. 엑셀 설정 시트의 빈 이름은 보이지 않게 한다. */
+function busy() {
+  const on = new Set(p.tasks.map((t) => t.assignee || '없음'));
+  return [...new Set([...p.people, ...on])].filter((n) => on.has(n) && n !== '없음').concat(on.has('없음') ? ['없음'] : []);
+}
 /** 간트와 캘린더가 같은 조건을 함께 쓴다. */
 function matched() {
   return p.tasks.filter((t) => inState(t, state.status) && (!state.who || (t.assignee || '없음') === state.who) && `${t.name} ${t.group ?? ''}`.toLowerCase().includes(state.q));
 }
 function filters(draw) {
-  const select = (name, key, options) => h('select', { 'aria-label': name, onchange: (e) => { state[key] = e.target.value; draw(); } }, h('option', { value: '' }, `${name} 전체`), options.map((o) => h('option', { value: o, selected: state[key] === o }, o)));
+  const select = (name, key, options) => h('select', { 'aria-label': name, onchange: (e) => { state[key] = e.target.value; draw(); } }, h('option', { value: '' }, `${name} 전체`), options.map((o) => h('option', { value: o, selected: state[key] === o }, o === '없음' ? '미지정' : o)));
   return h('div', { class: 'filters' },
     h('input', { type: 'search', placeholder: '작업 찾기', 'aria-label': '작업 찾기', value: state.q, oninput: (e) => { state.q = e.target.value.trim().toLowerCase(); draw(); } }),
-    select('상태', 'status', ['예정', '진행 중', '승인 요청', '반려', '지연', '완료']), select('담당', 'who', [...p.people, '없음']));
+    select('상태', 'status', ['예정', '진행 중', '승인 요청', '반려', '지연', '완료']), select('담당자', 'who', busy()));
 }
 
 function schedule() {
-  const body = h('div', { class: 'scroll' });
-  const from = Math.min(num(p.start), ...p.tasks.filter((t) => t.start).map((t) => num(t.start))), to = Math.max(num(p.deadline), num(p.expectedEnd ?? p.deadline), ...p.tasks.filter((t) => t.end).map((t) => num(t.end))) + 1;
-  const x = (d) => `${((d - from) / (to - from)) * 100}%`, today = num(p.today);
-  const lane = (a, b, prog, st, tip) => h('div', { class: 'lane' },
-    h('span', { class: 'due', style: { position: 'absolute', top: 0, bottom: 0, left: x(num(p.deadline) + 1), 'border-left': '1.5px solid var(--ink)' } }),
-    a && h('span', { class: `bar ${barClass(st)}`, title: tip, style: { left: x(num(a)), width: `${((num(b) + 1 - num(a)) / (to - from)) * 100}%` } }, h('i', { style: { width: `${prog * 100}%` } })),
-    today >= from && today <= to && h('span', { class: 'now', style: { left: x(today) } }));
-  const draw = () => {
-    const on = matched();
-    const line = (cls, name, st, a, b, prog) => h('div', { class: `g ${cls}` }, h('span', {}, name), h('span', {}, tag(st)), h('span', { class: 'small' }, a ? `${a} ~ ${b.slice(5)}` : '-'), lane(a, b, prog, st, a && `${name} ${a} ~ ${b}, ${pct(prog)}`));
-    const rows = p.phases.flatMap((f) => {
-      const mine = on.filter((t) => t.phaseId === f.id); if (!mine.length) return [];
-      const seen = new Set();
-      return [line('p', `${f.no}. ${f.name}`, f.state, f.start, f.end, f.progress), ...mine.flatMap((t) => {
-        const g = t.groupId !== null && !seen.has(t.groupId) && f.groups.find((k) => k.id === t.groupId); if (g) seen.add(g.id);
-        const row = h('div', { class: `g ${t.groupId === null ? 'l3' : 'l4'}` }, whoTask(t), h('span', {}, status(t)), h('span', { class: 'small' }, t.start && t.end ? `${t.start} ~ ${t.end.slice(5)}` : '-'), lane(t.end && t.start, t.end, t.progress, t.state, `${t.name} ${t.start} ~ ${t.end}, ${pct(t.progress)}`));
-        return g ? [line('s', g.name, g.state, g.start, g.end, g.progress), row] : [row];
-      })];
-    });
-    body.replaceChildren(rows.length ? h('div', { class: 'gantt' }, h('div', { class: 'g head' }, h('span', {}, '담당 · 작업'), h('span', {}, '상태'), h('span', {}, '기간'), monthRow(from, to)), rows) : h('p', { class: 'empty' }, '조건에 맞는 작업이 없습니다.'));
-  };
+  const body = h('div', {}), all = h('button', { class: 'btn', onclick: () => { if (state.fold.size) state.fold.clear(); else p.phases.forEach((f) => state.fold.add(f.id)); draw(); } });
+  const draw = () => { all.textContent = state.fold.size ? '모두 펼치기' : '모두 접기'; body.replaceChildren(gantt(draw)); };
   draw();
   return h('section', { class: 'card' }, h('header', {}, filters(draw),
-  h('div', { class: 'gantt-tools' }, h('div', { class: 'key' }, h('span', {}, h('i', { class: 'v' }), '마감일'), h('span', {}, h('i', { class: 'dash' }), '오늘')), addButton())), body);
+    h('div', { class: 'gantt-tools' }, h('div', { class: 'key' }, h('span', {}, h('i', { class: 'v' }), '마감일'), h('span', {}, h('i', { class: 'dash' }), '오늘')), all,
+      h('button', { class: 'btn', onclick: () => wide('일정 (간트)', () => { const box = h('div', {}), paint = () => box.replaceChildren(gantt(paint)); paint(); return box; }) }, '크게 보기'), addButton())), body);
+}
+function gantt(redraw) {
+  const from = Math.min(num(p.start), ...p.tasks.filter((t) => t.start).map((t) => num(t.start))), to = Math.max(num(p.deadline), num(p.expectedEnd ?? p.deadline), ...p.tasks.filter((t) => t.end).map((t) => num(t.end))) + 1;
+  const x = (d) => `${((d - from) / (to - from)) * 100}%`, today = num(p.today), span = to - from;
+  // 월요일마다 눈금을 긋는다. 기간이 길면 2주, 4주로 넓힌다.
+  const step = span <= 200 ? 7 : span <= 420 ? 14 : 28, weeks = [];
+  for (let d = from + ((8 - ((from + 4) % 7)) % 7); d < to; d += step) weeks.push(d);
+  const lines = () => weeks.map((d) => h('span', { class: 'wk', style: { left: x(d) } }));
+  const lane = (a, b, prog, st, tip, open) => h('div', { class: 'lane' }, lines(), h('span', { class: 'due', style: { left: x(num(p.deadline) + 1) } }),
+    a && b && h(open ? 'button' : 'span', { class: `bar ${barClass(st)}`, title: tip, 'aria-label': open ? tip : null, tabindex: open ? -1 : null, onclick: open || null, style: { left: x(num(a)), width: `${((num(b) + 1 - num(a)) / span) * 100}%` } }, h('i', { style: { width: `${prog * 100}%` } })),
+    today >= from && today <= to && h('span', { class: 'now', style: { left: x(today) } }));
+  const period = (a, b) => h('span', { class: 'small when', title: a && b ? `${a} ~ ${b}` : null }, a && b ? `${md(a)} ~ ${md(b)}` : '일정 없음');
+  const line = (cls, name, y) => h('div', { class: `g ${cls}` }, h('span', {}, name), h('span', {}, tag(y.state)), period(y.start, y.end), lane(y.start, y.end, y.progress, y.state, `${y.name} ${y.start} ~ ${y.end}, ${pct(y.progress)}`));
+  const on = matched();
+  const rows = p.phases.flatMap((f) => {
+    const mine = on.filter((t) => t.phaseId === f.id); if (!mine.length) return [];
+    const seen = new Set(), shut = state.fold.has(f.id);
+    const flip = () => { state.fold[shut ? 'delete' : 'add'](f.id); redraw(); };
+    const head = line(`p ${shut ? '' : 'on'}`, h('button', { class: 'fold', 'aria-expanded': String(!shut), onclick: flip }, `${f.no}. ${f.name}`, shut && h('span', { class: 'muted small' }, `${mine.length}건`)), f);
+    return [head, ...(shut ? [] : mine).flatMap((t) => {
+      const g = t.groupId !== null && !seen.has(t.groupId) && f.groups.find((k) => k.id === t.groupId); if (g) seen.add(g.id);
+      const row = h('div', { class: `g ${t.groupId === null ? 'l3' : 'l4'}` }, whoTask(t), h('span', {}, status(t)), period(t.start, t.end), lane(t.start, t.end, t.progress, t.state, `${t.name} ${t.start} ~ ${t.end}, ${pct(t.progress)}`, () => detail(t)));
+      return g ? [line('s', g.name, g), row] : [row];
+    })];
+  });
+  if (!rows.length) return h('p', { class: 'empty' }, '조건에 맞는 작업이 없습니다.');
+  const head = h('div', { class: 'g head' }, h('span', {}, '담당자 · 작업'), h('span', {}, '상태'), h('span', {}, '기간'), h('div', { class: 'scale' }, monthRow(from, to), h('div', { class: 'days' }, weeks.map((d) => h('span', { style: { left: x(d) } }, String(new Date(d * 864e5).getUTCDate()))))));
+  return h('div', { class: 'gantt-scroll', tabindex: 0, role: 'group', 'aria-label': '간트 표' }, h('div', { class: 'gantt', style: { '--lane': `${Math.max(340, Math.round((weeks.length || 1) * 32))}px` } }, head, rows));
 }
 
 function calendar() {
@@ -178,6 +194,7 @@ function calendar() {
 
 function people() {
   const hit = (n) => p.tasks.filter((t) => n === '전체' || (t.assignee || '없음') === n);
+  if (state.person !== '전체' && !hit(state.person).length) state.person = '전체';
   const list = hit(state.person);
   const count = (s) => list.filter((t) => t.state === s).length;
   const phases = p.phases.map((f) => {
@@ -187,19 +204,29 @@ function people() {
       state: prog >= 1 ? '완료' : mine.some((t) => t.overdue) ? '지연' : prog > 0 ? '진행 중' : '예정' };
   }).filter((f) => f.total);
   return [
-    h('div', { class: 'people', role: 'group', 'aria-label': '담당자' }, ['전체', ...p.people, ...(hit('없음').length ? ['없음'] : [])].map((n) => h('button', { 'aria-pressed': String(state.person === n), onclick: () => { state.person = n; render(); } }, n === '없음' ? '담당 없음' : n, h('span', {}, `${hit(n).length}건`)))),
+    h('div', { class: 'people', role: 'group', 'aria-label': '담당자' }, ['전체', ...busy()].map((n) => h('button', { 'aria-pressed': String(state.person === n), onclick: () => { state.person = n; render(); } }, n === '없음' ? '미지정' : n, h('span', {}, `${hit(n).length}건`)))),
+    h('section', { class: 'card' }, h('header', {}, h('h2', {}, '작업 목록')), taskTable(list, '맡은 작업이 없습니다.')),
     h('div', { class: 'charts who' }, h('section', { class: 'card' }, h('header', {}, h('h2', {}, '단계별 진행')), phases.length ? phaseTable(phases, list) : h('p', { class: 'empty' }, '맡은 작업이 없습니다.')),
       h('section', { class: 'card' }, h('header', {}, h('h2', {}, '상태별 작업')), donut(Object.fromEntries(['완료', '진행 중', '예정', '지연', '입력 확인', '일정 없음'].map((s) => [s, count(s)])), pickState(list)))),
-    h('section', { class: 'card' }, h('header', {}, h('h2', {}, '작업 목록')), taskTable(list, '맡은 작업이 없습니다.')),
   ];
 }
 
 function history() {
-  return [h('section', { class: 'card' }, h('header', {}, h('h2', {}, '업데이트 이력')), h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['일시', '고친 사람', '방법', '바뀐 내용', '파일'].map((t) => h('th', {}, t)))),
+  const show = (u) => dialog('바뀐 내용', (box, close) => box.append(h('h2', {}, '바뀐 내용'), h('p', { class: 'muted' }, `${when(u.at)}, ${u.user}`), changeList(u.changes), h('footer', {}, h('button', { class: 'btn', onclick: close }, '닫기'))));
+  return [h('section', { class: 'card' }, h('header', {}, h('h2', {}, '업데이트 이력')), h('div', { class: 'scroll' }, cards(h('table', {}, h('thead', {}, h('tr', {}, ['일시', '고친 사람', '방법', '바뀐 내용', '파일', '복원'].map((t) => h('th', {}, t)))),
     h('tbody', {}, p.uploads.map((u) => h('tr', {}, h('td', { class: 'nw' }, when(u.at)), h('td', { class: 'nw' }, u.user), h('td', { class: 'nw' }, u.web ? '웹' : '엑셀'),
-      h('td', {}, u.changes ? h('button', { class: 'btn text', onclick: () => dialog('바뀐 내용', (box, close) => box.append(h('h2', {}, '바뀐 내용'), h('p', { class: 'muted' }, `${when(u.at)}, ${u.user}`), changeList(u.changes), h('footer', {}, h('button', { class: 'btn', onclick: close }, '닫기')))) }, changeText(u.changes)) : changeText(null)),
-      h('td', {}, h('a', { href: `/api/projects/${id}/file?upload=${u.id}` }, u.filename)))))))),
-  user.role === 'admin' && h('div', {}, h('button', { class: 'btn danger', onclick: remove }, '프로젝트 삭제'))];
+      h('td', {}, u.changes ? h('button', { class: 'linkish plain-link', onclick: () => show(u) }, changeText(u.changes)) : changeText(null)),
+      h('td', {}, h('a', { href: `/api/projects/${id}/file?upload=${u.id}` }, u.filename)), h('td', { class: 'nw' }, u.id === p.version ? h('span', { class: 'muted' }, '현재') : h('button', { class: 'btn small', onclick: () => restore(u) }, '복원'))))))))) ];
+}
+/** 이력의 엑셀로 되돌린다. 바뀔 내용을 먼저 보여주고, 되돌린 것도 이력에 남는다. */
+async function restore(u) {
+  const ask = (more) => api('POST', `/api/projects/${id}/restore`, { version: p.version, upload: u.id, ...more });
+  let d; try { d = (await ask({ preview: true })).diff; } catch (e) { return toast(e.message); }
+  dialog('이전 버전으로 복원', (box, close) => {
+    const err = h('p', { class: 'error', role: 'alert' });
+    const ok = h('button', { class: 'btn primary', disabled: !d.count, onclick: async () => { ok.disabled = true; try { await ask(); close(); await load(); toast('복원했습니다.'); } catch (e) { err.textContent = e.message; ok.disabled = false; } } }, '이 버전으로 복원');
+    box.append(h('h2', {}, '이전 버전으로 복원'), h('p', { class: 'muted' }, `${when(u.at)}, ${u.user}`), d.count ? changeList(d) : h('p', {}, '지금 내용과 같습니다.'), err, h('footer', {}, h('button', { class: 'btn', onclick: close }, '취소'), ok));
+  });
 }
 function remove() {
   dialog('프로젝트 삭제', (box, close) => {

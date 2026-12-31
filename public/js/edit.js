@@ -19,7 +19,8 @@ async function save(p, edits, onDone) {
   const r = await api('PATCH', `/api/projects/${p.id}`, { version: p.version, edits });
   await onDone();
   const end = r.changed && r.before.expectedEnd !== r.after.expectedEnd;
-  toast(!r.changed ? '바뀐 내용이 없습니다.' : end ? `저장했습니다. 완료 예정일이 ${r.before.expectedEnd ?? '없음'}에서 ${r.after.expectedEnd ?? '없음'}(으)로 바뀌었습니다.` : '저장했습니다.');
+  const undo = async () => { try { await api('POST', `/api/projects/${p.id}/restore`, { version: r.version, undo: true }); await onDone(); toast('되돌렸습니다.'); } catch (e) { toast(e.message); } };
+  toast(!r.changed ? '바뀐 내용이 없습니다.' : end ? `저장했습니다. 완료 예정일이 ${r.before.expectedEnd ?? '없음'}에서 ${r.after.expectedEnd ?? '없음'}(으)로 바뀌었습니다.` : '저장했습니다.', r.changed && '되돌리기', undo);
 }
 /** 창 안의 폼과 저장 버튼 */
 function shellForm(title, build) {
@@ -28,7 +29,7 @@ function shellForm(title, build) {
     const run = async (fn) => { ok.disabled = true; err.hidden = true; try { if ((await fn()) === false) ok.disabled = false; else close(); } catch (e) { err.textContent = e.message; err.hidden = false; ok.disabled = false; } };
     const { body, submit, left } = build({ run, close, ok });
     box.append(h('h2', {}, title), h('form', { onsubmit: (e) => { e.preventDefault(); run(submit); } }, body, err,
-      h('footer', {}, left, h('button', { class: 'btn', type: 'button', onclick: close }, '취소'), ok)));
+      h('footer', {}, left ?? null, h('button', { class: 'btn', type: 'button', onclick: close }, '취소'), ok)));
   });
 }
 export function confirm(title, text, action, run) {
@@ -86,7 +87,7 @@ function taskFields(p, t) {
   return {
     first: f.name,
     body: [
-      h('div', { class: 'pair' }, label('담당', f.assignee), label('상태', f.status)), h('datalist', { id: 'people-list' }, names.map((n) => h('option', { value: n }))),
+      h('div', { class: 'pair' }, label('담당자', f.assignee), label('상태', f.status)), h('datalist', { id: 'people-list' }, names.map((n) => h('option', { value: n }))),
       label('작업 내용', f.name),
       h('fieldset', {}, h('legend', {}, '일정'), h('div', { class: 'radios' }, h('label', {}, auto, '앞 작업이 끝나면 자동으로 시작'), h('label', {}, fixed, '시작일 직접 지정')),
         h('div', { class: 'triple' }, label('시작일', f.start), label('작업기간 (일)', f.duration), label('종료일', f.end)), note),
@@ -159,7 +160,7 @@ export function addTask({ p, all, onDone }) {
 }
 
 /** 프로젝트 이름과 날짜, 단계와 기능 그룹의 이름을 고친다. */
-export function editProject({ p, onDone }) {
+export function editProject({ p, onDone, onRemove }) {
   shellForm('프로젝트 편집', ({ ok }) => {
     const name = input(bare(p.name), { required: true, maxlength: 100 }), start = input(p.start, { type: 'date', required: true }), deadline = input(p.deadline, { type: 'date', required: true });
     const parts = p.phases.filter((f) => f.row).flatMap((f) => [{ ...f, top: true }, ...f.groups.map((g) => ({ ...g, of: f.row }))]).map((x) => ({ ...x, el: input(x.name, { required: true, maxlength: 100, 'aria-label': `${x.top ? '단계' : '기능 그룹'} 이름` }), gone: false }));
@@ -174,6 +175,7 @@ export function editProject({ p, onDone }) {
     const warn = h('p', { class: 'error', role: 'alert', hidden: true }), lost = () => parts.filter((x) => x.gone && !(x.of && parts.find((y) => y.row === x.of).gone)).reduce((a, x) => a + x.total, 0);
     const count = () => { const n = lost(); sure = false; warn.hidden = true; ok.textContent = n ? `저장 (작업 ${n}건 삭제)` : '저장'; ok.classList.remove('danger-fill'); };
     return {
+      left: onRemove && h('button', { class: 'btn danger', type: 'button', onclick: (e) => { e.target.closest('dialog').close(); onRemove(); } }, '프로젝트 삭제'),
       body: [label('프로젝트명', name), h('div', { class: 'pair' }, label('시작일', start), label('마감일', deadline)),
         h('fieldset', {}, h('legend', {}, '단계와 기능 그룹'), h('div', { class: 'parts' }, lines)), warn],
       submit: () => {
