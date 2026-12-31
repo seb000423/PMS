@@ -38,7 +38,7 @@ export function sCurve(p) {
 }
 
 const COLORS = { 완료: 'var(--done)', '진행 중': 'var(--run)', 예정: 'var(--todo)', 지연: 'var(--late)', '입력 확인': 'var(--warn)', '일정 없음': '#deded9' };
-export function donut(counts) {
+export function donut(counts, pick) {
   const items = Object.keys(COLORS).map((k) => [k, counts[k] ?? 0]).filter(([k, v]) => v || ['완료', '진행 중', '예정', '지연'].includes(k));
   const total = items.reduce((a, [, v]) => a + v, 0);
   const r = 62, c = 2 * Math.PI * r, live = items.filter(([, v]) => v);
@@ -48,10 +48,10 @@ export function donut(counts) {
       h('circle', { cx: 84, cy: 84, r, fill: 'none', stroke: '#eeeeeb', 'stroke-width': 18 }),
       live.map(([k, v]) => {
         const len = (v / total) * c, gap = live.length > 1 ? 2 : 0;
-        const el = h('circle', { cx: 84, cy: 84, r, fill: 'none', 'stroke-width': 18, 'stroke-dasharray': `${Math.max(1, len - gap)} ${c}`, 'stroke-dashoffset': -at, transform: 'rotate(-90 84 84)', style: { stroke: COLORS[k] } });
+        const el = h('circle', { cx: 84, cy: 84, r, fill: 'none', 'stroke-width': 18, 'stroke-dasharray': `${Math.max(1, len - gap)} ${c}`, 'stroke-dashoffset': -at, transform: 'rotate(-90 84 84)', style: { stroke: COLORS[k] }, class: 'pickable', onclick: () => pick(k) });
         const title = document.createElementNS('http://www.w3.org/2000/svg', 'title'); title.textContent = `${k} ${v}건`; el.append(title);
         at += len; return el;
       }),
       h('text', { x: 84, y: 88, 'text-anchor': 'middle', class: 'total' }, `${total}건`), h('text', { x: 84, y: 107, 'text-anchor': 'middle', class: 'cap' }, '전체 작업')),
-    h('ul', { class: 'legend' }, items.map(([k, v]) => h('li', {}, h('i', { style: { background: COLORS[k] } }), k, h('b', {}, `${v}건`), h('span', { class: 'pc' }, total ? pct(v / total) : '0%')))));
+    h('ul', { class: 'legend' }, items.map(([k, v]) => h('li', {}, h('button', { disabled: !v, 'aria-label': `${k} 작업 ${v}건 보기`, onclick: () => pick(k) }, h('i', { style: { background: COLORS[k] } }), k, h('b', {}, `${v}건`), h('span', { class: 'pc' }, total ? pct(v / total) : '0%'))))));
 }

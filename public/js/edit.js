@@ -1,5 +1,5 @@
 // 웹 편집 창. 바뀐 값만 서버로 보내고, 서버가 그 값을 엑셀 파일에 써 넣는다.
-import { h, api, dialog, num, toast, bare } from './common.js';
+import { h, api, dialog, num, toast, bare, tags } from './common.js';
 
 const iso = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
 /** 주말과 설정 시트의 휴일을 빼고 센다. 서버의 계산과 같다. */
@@ -37,6 +37,16 @@ export function confirm(title, text, action, run) {
     const ok = h('button', { class: 'btn danger', onclick: async () => { ok.disabled = true; try { await run(); close(); } catch (e) { err.textContent = e.message; ok.disabled = false; } } }, action);
     box.append(h('h2', {}, title), h('p', {}, text), err, h('footer', {}, h('button', { class: 'btn', onclick: close }, '취소'), ok));
   });
+}
+
+/** 배지를 눌러 상태만 바로 바꾼다. 휴대폰에서도 쓰기 쉽게 브라우저의 선택 창을 쓴다. */
+export function quickStatus({ p, t, onDone }) {
+  const list = p.statuses.filter((s) => s.basic || (t.criteria ?? '').includes('승인')).map((s) => s.name);
+  const el = h('select', { 'aria-label': `${t.name} 상태 바꾸기`, title: '상태 바꾸기', onclick: (e) => e.stopPropagation(), onchange: async () => {
+    el.disabled = true;
+    try { await save(p, { tasks: [{ row: t.row, status: el.value }] }, onDone); } catch (e) { toast(e.message); el.disabled = false; el.value = t.input; }
+  } }, options([...(list.includes(t.input) ? [] : [[t.input, t.input || '비어 있음']]), ...list.map((s) => [s, s])], t.input));
+  return h('span', { class: 'quick' }, tags(t), el);
 }
 
 /** 작업 하나의 입력 칸. t가 없으면 새 작업 */
