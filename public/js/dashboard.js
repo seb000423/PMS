@@ -40,7 +40,7 @@ function summary(all, open) {
     h(all && n ? 'button' : 'div', { class: 'sum-head', onclick: all && n ? all : null }, h('span', {}, title), h('b', {}, String(n), h('small', {}, unit))),
     n ? h('ul', {}, rows.slice(0, size)) : h('p', { class: 'muted' }, '없음'),
     n > size && (all ? h('button', { class: 'sum-more', onclick: all }, `외 ${n - size}${unit} 더 보기`) : h('span', { class: 'sum-more' }, `외 ${n - size}${unit}`)));
-  const task = (t, note) => h('li', {}, h('button', { title: `${t.name} · ${t.p.name}`, onclick: () => showTask(t, t.p, { link: true, onDone: load }) }, h('span', {}, t.name), h('em', {}, note)));
+  const task = (t, note) => h('li', {}, h('button', { title: `${t.name} · ${t.p.name}`, onclick: () => showTask(t, t.p, { link: true, onDone: load }) }, h('span', {}, t.name, h('small', {}, t.p.name)), h('em', {}, note)));
   const note = { 지연: (t) => (t.overdue ? `${t.late}일 지남` : `시작 ${t.late}일 늦음`), '승인 대기': (t) => t.assignee || '미지정', '담당자 미지정': (t) => (t.start ? `${t.start.slice(5)} 시작` : '일정 없음') };
   return h('div', { class: 'sum', role: 'group', 'aria-label': '확인할 것' },
     box('마감 초과 예상', late.length, '개', 'bad', late.map((p) => h('li', {}, h('a', { href: `/projects/${p.id}`, title: p.name }, h('span', {}, p.name), h('em', {}, `${p.slip}일 초과`))))),
@@ -104,14 +104,15 @@ function crew(all) {
     if (x.t.state === '지연') return `시작 ${x.t.late}일 늦음`;
     return x.t.state === '예정' ? `${day(x.a)} 시작` : `${day(x.b)}까지`;
   }
-  /** 담당자 한 명이 카드 하나. 늦은 일, 하는 일, 할 일 순서로 적고 끝낸 일은 건수만 둔다. */
+  /** 담당자 한 명이 카드 하나. 여러 프로젝트를 맡으면 프로젝트마다 묶고, 프로젝트는 하나도 감추지 않는다. */
   function card([who, mine]) {
-    const rank = (x) => (x.t.state === '지연' ? 0 : x.t.state === '예정' ? 2 : 1), left = mine.filter((x) => !x.done).sort((x, y) => rank(x) - rank(y) || (rank(x) === 2 ? x.a - y.a : x.b - y.b)), done = mine.filter((x) => x.done);
-    const count = [['지연', 'bad'], ['진행 중', ''], ['예정', '']].map(([k, c]) => [k, c, left.filter((x) => x.t.state === k).length]).filter(([, , n]) => n), cap = 5, open = () => openList(who || '담당자 미지정', left.map((x) => x.t));
-    return h('article', { class: 'pc' }, h('header', {}, person(who), h('span', {}, count.length ? count.map(([k, c, n]) => h('span', { class: c }, `${k} ${n}`)) : h('span', {}, '남은 작업 없음'))),
-      left.length > 0 && h('ul', {}, left.slice(0, cap).map((x) => h('li', {}, h('button', { onclick: () => show(x.t), title: x.t.name }, tag(x.t.state),
-        h('span', { class: 'pc-what' }, h('b', {}, x.t.name), h('small', {}, x.t.p.name)), h('span', { class: `pc-when ${x.t.state === '지연' ? 'bad' : ''}` }, h('b', {}, when(x)), x.t.state !== '예정' && h('small', {}, `${pct(x.t.progress)} 진행`)))))),
-      (left.length > cap || done.length > 0) && h('footer', {}, left.length > cap && h('button', { onclick: open }, `외 ${left.length - cap}건 더 보기`), done.length > 0 && h('button', { class: 'fin', onclick: () => openList(`${who || '담당자 미지정'} · 완료`, done.map((x) => x.t)) }, `완료 ${done.length}건`)));
+    const rank = (x) => (x.t.state === '지연' ? 0 : x.t.state === '예정' ? 2 : 1), name = who || '담당자 미지정', cap = 4, open = mine.filter((x) => !x.done), done = mine.filter((x) => x.done);
+    const left = open.sort((x, y) => rank(x) - rank(y) || (rank(x) === 2 ? x.a - y.a : x.b - y.b)), jobs = [...Map.groupBy(left, (x) => x.t.p.id).values()];
+    const count = [['지연', 'bad'], ['진행 중', ''], ['예정', '']].map(([k, c]) => [k, c, left.filter((x) => x.t.state === k).length]).filter(([, , n]) => n);
+    const row = (x) => h('li', {}, h('button', { onclick: () => show(x.t), title: `${x.t.name} · ${x.t.p.name}` }, tag(x.t.state), h('b', {}, x.t.name), h('span', { class: `pc-when ${x.t.state === '지연' ? 'late-text' : ''}` }, h('b', {}, when(x)), x.t.state !== '예정' && h('small', {}, pct(x.t.progress)))));
+    return h('article', { class: 'pc' }, h('header', {}, h('div', {}, person(who), jobs.length > 1 && h('b', {}, `프로젝트 ${jobs.length}개`)), h('span', {}, count.length ? count.map(([k, c, n]) => h('span', { class: c }, `${k} ${n}`)) : h('span', {}, '남은 작업 없음'))),
+      jobs.map((list) => { const { p } = list[0].t; return h('section', { class: 'pc-job' }, h('h3', {}, h('a', { href: `/projects/${p.id}` }, p.name), list.length > cap && h('button', { onclick: () => openList(`${name} · ${p.name}`, list.map((x) => x.t)) }, `외 ${list.length - cap}건`)), h('ul', {}, list.slice(0, cap).map(row))); }),
+      done.length > 0 && h('footer', {}, h('button', { onclick: () => openList(`${name} · 완료`, done.map((x) => x.t)) }, `완료 ${done.length}건`)));
   }
   draw();
   const step = (n) => go(work.day + n * (work.view === 'day' ? 1 : 7));
