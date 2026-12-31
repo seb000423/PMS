@@ -26,12 +26,12 @@ function dateInput(value, props = {}) {
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(num(v)) && iso(num(v)) === v;
 const options = (list, now) => list.map(([v, text]) => h('option', { value: v, selected: v === now }, text));
 
-async function save(p, edits, onDone) {
+async function save(p, edits, onDone, done = '저장했습니다.') {
   const r = await api('PATCH', `/api/projects/${p.id}`, { version: p.version, edits });
   await onDone();
   const end = r.changed && r.before.expectedEnd !== r.after.expectedEnd;
   const undo = async () => { try { await api('POST', `/api/projects/${p.id}/restore`, { version: r.version, undo: true }); await onDone(); toast('되돌렸습니다.'); } catch (e) { toast(e.message); } };
-  toast(!r.changed ? '바뀐 내용이 없습니다.' : end ? `저장했습니다. 완료 예정일이 ${r.before.expectedEnd ?? '없음'}에서 ${r.after.expectedEnd ?? '없음'}(으)로 바뀌었습니다.` : '저장했습니다.', r.changed && '되돌리기', undo);
+  toast(!r.changed ? '바뀐 내용이 없습니다.' : end ? `${done} 완료 예정일이 ${r.before.expectedEnd ?? '없음'}에서 ${r.after.expectedEnd ?? '없음'}(으)로 바뀌었습니다.` : done, r.changed && '되돌리기', undo);
 }
 /** 창 안의 폼과 저장 버튼 */
 function shellForm(title, build) {
@@ -133,6 +133,8 @@ function placeField(p, t) {
   where.addEventListener('change', () => { const on = where.value.endsWith('new'); named.hidden = !on; fresh.required = on; named.firstChild.textContent = where.value === 'new' ? '새 단계 이름' : '새 기능 그룹 이름'; if (on) fresh.focus(); });
   return {
     el: h('div', { class: 'stack' }, label('단계', where), named),
+    /** 고른 자리의 이름 */
+    text: () => (where.value === 'new' ? fresh.value : where.value.endsWith('/new') ? `${where.selectedOptions[0].text.split(' > ')[0]} > ${fresh.value}` : where.selectedOptions[0].text),
     /** 자리가 그대로면 null */
     value() {
       if (where.value === first) return null;
@@ -160,12 +162,12 @@ export function addTask({ p, all, onDone }) {
     const area = h('div', { class: 'stack' });
     const draw = () => {
       const kept = form?.keep(); form = taskFields(now); place = placeField(now); if (kept) form.restore(kept);
-      const pick = !p && all.length > 1 && h('select', { onchange: (e) => { now = all.find((x) => String(x.id) === e.target.value); draw(); } }, options(all.map((x) => [String(x.id), x.name]), String(now.id)));
-      area.replaceChildren(...[pick && label('프로젝트', pick), place.el, ...form.body.flat()].filter(Boolean));
+      const pick = all && h('select', { onchange: (e) => { now = all.find((x) => String(x.id) === e.target.value); draw(); } }, options(all.map((x) => [String(x.id), x.name]), String(now.id)));
+      area.replaceChildren(...[pick ? label('프로젝트', pick) : h('p', { class: 'muted small' }, now.name), place.el, ...form.body.flat()].filter(Boolean));
     };
     draw();
     return { body: area, submit: () => {
-      return save(now, { add: [{ ...form.values(), ...place.value() }] }, onDone);
+      return save(now, { add: [{ ...form.values(), ...place.value() }] }, onDone, `${now.name} > ${place.text()}에 추가했습니다.`);
     } };
   });
 }

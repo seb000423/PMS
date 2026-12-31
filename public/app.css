@@ -188,7 +188,7 @@ td .meter { width: 120px; display: inline-block; vertical-align: middle; margin-
 .week { position: relative; min-height: 112px; border-top: 1px solid var(--line); }
 .week .day { grid-row: 1 / -1; border-left: 1px solid var(--line-soft); } .week .day:first-child { border-left: 0; } .week .day.rest { background: var(--soft); }
 .week .date { grid-row: 1; display: flex; align-items: center; gap: 5px; padding: 0 8px; min-width: 0; font-size: var(--f12); color: var(--ink-3); }
-.week .date b { font-size: var(--f13); font-weight: 550; color: var(--ink); } .week .date.off b, .week .date.off .one { color: var(--late); } .week .date.out b, .week .date.out .one { color: var(--ink-3); opacity: .65; }
+.week .date b { flex: none; font-size: var(--f13); font-weight: 550; color: var(--ink); } .week .date.off b, .week .date.off .one { color: var(--late); } .week .date.out b, .week .date.out .one { color: var(--ink-3); opacity: .65; }
 .week .date.today b { display: grid; place-items: center; min-width: 22px; height: 22px; margin-left: -4px; border-radius: 6px; background: var(--accent); color: #fff; opacity: 1; }
 .due-tag { flex: none; padding: 0 6px; border-radius: 4px; background: var(--ink); color: #fff; font-weight: 600; line-height: 18px; } button.due-tag { flex: 0 1 auto; border: 0; font-size: var(--f12); cursor: pointer; }
 .ev { display: flex; align-items: center; gap: 6px; min-width: 0; height: 21px; margin: 0 4px; padding: 0 7px; border: 0; border-left: 3px solid var(--c); border-radius: 4px; background: var(--b); color: var(--ink); font-size: var(--f12); text-align: left; white-space: nowrap; overflow: hidden; cursor: pointer; }
