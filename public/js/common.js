@@ -29,13 +29,14 @@ export function tidy(p) {
   p.people = p.people?.map(bare); p.warnings = p.warnings.map(bare);
   return p;
 }
-/** 담당자 이름표. 같은 사람은 어느 화면에서나 같은 색이다. 색이 모자라면 회색을 쓴다. */
-const PEOPLE = ['#4f46a5', '#0f6b6b', '#a8326a', '#7a5214', '#2f5597', '#7b3a96', '#4b661c', '#a0431f'];
-let everyone = [];
-export const setEveryone = (list) => { everyone = (list ?? []).map(bare); };
+/** 담당자 이름표. 같은 사람은 어느 화면에서나 같은 색이다. 관리자가 고른 색이 먼저이고, 고르지 않으면 처음 여덟 색을 차례로 쓴다. */
+export const PEOPLE = ['#4f46a5', '#0f6b6b', '#a8326a', '#7a5214', '#2f5597', '#7b3a96', '#4b661c', '#a0431f', '#005f80', '#1f6f43', '#2a6fb0', '#454b5a'];
+let everyone = [], chosen = {};
+export const setEveryone = (list, colors) => { everyone = (list ?? []).map(bare); chosen = Object.fromEntries(Object.entries(colors ?? {}).map(([k, v]) => [bare(k), v])); };
+export const colorOf = (name) => chosen[name] ?? PEOPLE.slice(0, 8)[everyone.indexOf(name)] ?? '#5b5f6b';
 export function person(name) {
   if (!name) return h('span', { class: 'person none' }, '미지정');
-  return h('span', { class: 'person', title: name, style: { '--p': PEOPLE[everyone.indexOf(name)] ?? '#5b5f6b' } }, name);
+  return h('span', { class: 'person', title: name, style: { '--p': colorOf(name) } }, name);
 }
 export function toast(text, action, run) {
   document.querySelector('.toast')?.remove();

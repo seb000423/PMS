@@ -10,8 +10,8 @@ const work = {};
 const LISTS = [['지연', (t) => t.state === '지연', 'bad'], ['승인 대기', (t) => t.input === '승인 요청', ''], ['담당자 미지정', (t) => !t.assignee, '']];
 await load();
 async function load() { try {
-  const { projects, everyone } = await api('GET', '/api/projects');
-  setEveryone(everyone);
+  const { projects, everyone, colors } = await api('GET', '/api/projects');
+  setEveryone(everyone, colors);
   projects.forEach(tidy);
   projects.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || risks(b).days - risks(a).days || b.slip - a.slip || risks(a).gap - risks(b).gap || a.daysLeft - b.daysLeft);
   render(projects);

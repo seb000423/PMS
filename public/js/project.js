@@ -14,7 +14,7 @@ addEventListener('hashchange', () => { if (p) render(); });
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { if (e.defaultPrevented) return; e.preventDefault(); const f = e.dataTransfer?.files[0]; if (f && p && !document.querySelector('dialog')) update(f); });
 
-async function load() { try { p = tidy(await api('GET', `/api/projects/${id}`)); setEveryone(p.everyone); render(); } catch (e) { failed(main, e); } }
+async function load() { try { p = tidy(await api('GET', `/api/projects/${id}`)); setEveryone(p.everyone, p.colors); render(); } catch (e) { failed(main, e); } }
 function update(file) { openUpload({ project: p, file, onDone: load }); }
 
 function render() {
