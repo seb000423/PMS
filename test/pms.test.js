@@ -215,3 +215,51 @@ test('로그인, 등록, 업데이트, 권한', async (t) => {
   await call(member, 'POST', '/api/logout');
   assert.equal((await call(member, 'GET', '/api/projects')).status, 401);
 });
+
+test('첨부한 산출물은 작업 이름과 순서가 바뀌거나 엑셀을 다시 올려도 같은 작업에 남는다', async (t) => {
+  const app = await createApp({ now: () => parseDate('2027-01-10') }); t.after(() => app.close());
+  const call = async (sid, method, path, data) => {
+    const raw = data instanceof Uint8Array, r = await app.fetch(new Request(`http://x${path}`, { method, headers: { 'x-requested-with': 'one-pms', ...(sid ? { cookie: sid } : {}) }, body: data === undefined ? undefined : raw ? data : JSON.stringify(data) }), { path: path.split('?')[0], ip: '1' });
+    const json = r.headers.get('content-type').includes('json');
+    return { status: r.status, head: r.headers, sid: r.headers.get('set-cookie')?.split(';')[0], data: json ? await r.json() : Buffer.from(await r.arrayBuffer()) };
+  };
+  const admin = (await call(null, 'POST', '/api/setup', { login: 'admin', name: '관리자', password: 'password-1' })).sid;
+  for (const n of [1, 2]) await call(admin, 'POST', '/api/users', { login: `member${n}`, name: `담당 ${n}`, password: 'password-2' });
+  const [m1, m2] = await Promise.all([1, 2].map(async (n) => (await call(null, 'POST', '/api/login', { login: `member${n}`, password: 'password-2' })).sid));
+  const id = (await call(admin, 'POST', '/api/projects', make(head))).data.id, path = `/api/projects/${id}`, now = async () => (await call(m1, 'GET', path)).data;
+  const pdf = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(7 * 1024 * 1024, 7)]);
+  const attach = async (p, task, name, data, size = data.length) => {
+    const a = await call(m1, 'POST', `${path}/attachments`, { version: p.version, task, filename: name, size }); if (a.status !== 201) return a;
+    for (let n = 0; n * a.data.part < data.length; n++) { const r = await call(m1, 'PUT', `/api/attachments/${a.data.id}/part?n=${n}`, data.subarray(n * a.data.part, (n + 1) * a.data.part)); if (r.status !== 200) return r; }
+    return { ...(await call(m1, 'POST', `/api/attachments/${a.data.id}/done`)), id: a.data.id };
+  };
+  let p = await now(); const one = p.tasks[1];
+  const done = await attach(p, one.id, '요구사항 (최종).pdf', pdf); assert.equal(done.status, 200);
+  const got = await call(m2, 'GET', `/api/attachments/${done.id}`);
+  assert.ok(got.data.equals(pdf)); assert.equal(got.head.get('content-type'), 'application/pdf'); assert.match(got.head.get('content-disposition'), /^inline;.*%ED%95%9C?|^inline;/);
+  // 막아야 하는 것들
+  assert.equal((await call(null, 'GET', `/api/attachments/${done.id}`)).status, 401);
+  assert.equal((await attach(p, one.id, '속임.pdf', Buffer.from('<script>'))).status, 400);
+  assert.equal((await attach(p, one.id, '화면.html', Buffer.from('<p>'))).status, 400);
+  assert.equal((await attach(p, one.id, '큰 파일.pdf', pdf, 21 * 1024 * 1024)).status, 413);
+  assert.equal((await attach({ version: p.version + 9 }, one.id, 'a.pdf', pdf)).status, 409);
+  const half = await call(m1, 'POST', `${path}/attachments`, { version: p.version, task: one.id, filename: 'b.pdf', size: 50 });
+  assert.equal((await call(m1, 'POST', `/api/attachments/${half.data.id}/done`)).status, 400);
+  assert.equal((await call(m1, 'GET', `/api/attachments/${half.data.id}`)).status, 404);
+  assert.equal((await call(m2, 'DELETE', `/api/attachments/${done.id}`)).status, 403);
+  const where = (x) => x.tasks.filter((k) => k.files.length).map((k) => `${k.name}:${k.files.map((f) => f.filename)}`);
+  assert.deepEqual(where(await now()), [`${one.name}:요구사항 (최종).pdf`]);
+  assert.deepEqual(where((await call(m1, 'GET', '/api/projects')).data.projects[0]), where(await now()));
+  // 이름 바꾸기, 되돌리기
+  assert.equal((await call(m1, 'PATCH', path, { version: p.version, edits: { tasks: [{ row: one.row, name: '새 이름' }] } })).status, 200);
+  p = await now(); assert.deepEqual(where(p), ['새 이름:요구사항 (최종).pdf']);
+  await call(m1, 'POST', `${path}/restore`, { version: p.version, undo: true });
+  p = await now(); assert.deepEqual(where(p), [`${one.name}:요구사항 (최종).pdf`]);
+  // 엑셀에서 그 작업이 사라지면 따로 남고, 다시 생기면 돌아온다.
+  const put = async (file) => { p = await now(); assert.equal((await call(m1, 'PUT', `${path}/file?version=${p.version}`, file)).status, 200); p = await now(); };
+  await put(editGantt(make(head), { remove: [one.row] }));
+  assert.deepEqual([where(p), p.lostFiles.map((f) => [f.filename, f.task])], [[], [['요구사항 (최종).pdf', one.name]]]);
+  await put(make(head)); assert.deepEqual([where(p), p.lostFiles.length], [[`${one.name}:요구사항 (최종).pdf`], 0]);
+  assert.equal((await call(m1, 'DELETE', `/api/attachments/${done.id}`)).status, 200);
+  assert.deepEqual(where(await now()), []);
+});

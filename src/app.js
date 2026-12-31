@@ -7,6 +7,7 @@ import { editGantt } from './edit.js';
 import { XlsxError } from './xlsx.js';
 import { compute, diff } from './schedule.js';
 import { today } from './dates.js';
+import { PART, MAX_ATTACH, MAX_PER_TASK, kindOf, taskKeys, movedKeys } from './files.js';
 
 const TEMPLATE = new URL('../template/gantt-template.xlsx', import.meta.url);
 const MAX_FILE = 4 * 1024 * 1024; // Vercel 함수가 받을 수 있는 크기(4.5MB)보다 작게
@@ -15,8 +16,8 @@ const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 
 const send = (status, data, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
-const sendFile = (name, buf) => new Response(buf, { headers: { 'content-type': XLSX_TYPE, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
-  'content-disposition': `attachment; filename="gantt.xlsx"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16))}` } });
+const sendFile = (name, data, { type = XLSX_TYPE, inline = false, plain = 'gantt.xlsx' } = {}) => new Response(data, { headers: { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+  'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${plain}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => '%' + c.charCodeAt(0).toString(16))}` } });
 
 async function body(req, limit) {
   const tooBig = () => new HttpError(413, `파일은 ${MAX_FILE / 1048576}MB까지 올릴 수 있습니다.`);
@@ -75,6 +76,24 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
     return names.length ? list() : known;
   };
 
+  /** 작업마다 첨부 파일을 붙인다. 엑셀에서 작업이 사라진 파일은 지우지 않고 lostFiles로 따로 알려준다. */
+  const withFiles = (r, files) => {
+    const by = Map.groupBy(files, (f) => f.task_key), keys = taskKeys(r.tasks), show = (list) => list.map(({ task_key, project_id, ...f }) => ({ ...f, at: Number(f.at) }));
+    const used = new Set(keys), lost = files.filter((f) => !used.has(f.task_key));
+    return { ...r, tasks: r.tasks.map((t, i) => ({ ...t, files: show(by.get(keys[i]) ?? []) })), lostFiles: show(lost).map((f, i) => ({ ...f, task: JSON.parse(lost[i].task_key.replace(/#\d+$/, ''))[2] })) };
+  };
+  const FILES = 'SELECT id, project_id, task_key, filename, size, user_id, user_name AS "user", at FROM attachments WHERE ready';
+  /** 이름이나 단계가 바뀐 작업의 파일을 따라 옮긴다. */
+  const relink = async (t, pid, before, after) => {
+    if (!(await t.get('SELECT 1 AS x FROM attachments WHERE project_id = $1 LIMIT 1', pid))) return;
+    for (const [from, to] of movedKeys(compute(before, now()).tasks, compute(after, now()).tasks)) await t.all('UPDATE attachments SET task_key = $1 WHERE project_id = $2 AND task_key = $3', to, pid, from);
+  };
+  const attachment = async (id, ready) => {
+    const f = await db.get('SELECT * FROM attachments WHERE id = $1 AND ready = $2', id, ready);
+    if (!f) throw new HttpError(404, '파일을 찾을 수 없습니다. 삭제되었을 수 있습니다.');
+    return f;
+  };
+
   const register = (up, user, web = false) => db.tx(async (t) => {
     const { id: pid } = await t.get('INSERT INTO projects (name, model, upload_id) VALUES ($1,$2,0) RETURNING id', up.model.name, JSON.stringify(up.model));
     const { id: uid } = await t.get('INSERT INTO uploads (project_id,filename,user_name,at,file,web) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', pid, up.filename, user.name, Date.now(), up.file, web);
@@ -111,7 +130,8 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
     ['GET', '/api/projects', async () => {
       const day = now();
       const rows = (await db.all('SELECT p.id, p.model, p.upload_id, u.at, u.user_name FROM projects p JOIN uploads u ON u.id = p.upload_id ORDER BY p.id')).map((p) => ({ ...p, model: JSON.parse(p.model) }));
-      return send(200, { everyone: await everyone(rows.map((p) => p.model)), projects: rows.map((p) => { const { curve, ...r } = compute(p.model, day); return { id: p.id, version: p.upload_id, updatedAt: p.at, updatedBy: p.user_name, ...r }; }) });
+      const files = Map.groupBy(await db.all(`${FILES} ORDER BY id`), (f) => f.project_id);
+      return send(200, { everyone: await everyone(rows.map((p) => p.model)), projects: rows.map((p) => { const { curve, ...r } = withFiles(compute(p.model, day), files.get(p.id) ?? []); return { id: p.id, version: p.upload_id, updatedAt: p.at, updatedBy: p.user_name, ...r }; }) });
     }],
     ['POST', '/api/projects', async ({ req, query, user }) => {
       const up = await upload(req);
@@ -132,7 +152,7 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
       const p = await project(id);
       const uploads = (await db.all('SELECT id, filename, user_name AS "user", at, changes, web FROM uploads WHERE project_id = $1 ORDER BY id DESC LIMIT 100', p.id))
         .map((u) => ({ ...u, changes: u.changes ? JSON.parse(u.changes) : null }));
-      return send(200, { id: p.id, version: p.upload_id, uploads, everyone: await everyone([p.model]), ...compute(p.model, now()) });
+      return send(200, { id: p.id, version: p.upload_id, uploads, everyone: await everyone([p.model]), ...withFiles(compute(p.model, now()), await db.all(`${FILES} AND project_id = $1 ORDER BY id`, p.id)) });
     }],
     ['PUT', '/api/projects/:id/file', async ({ req, query, id, user }) => {
       const up = await upload(req);
@@ -144,6 +164,7 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
         if (!cur || cur.upload_id !== p.upload_id || cur.upload_id !== Number(query.get('version'))) throw new HttpError(409, '확인하는 사이 다른 사람이 먼저 업데이트했습니다. 파일을 다시 선택해 바뀌는 내용을 확인해 주세요.');
         const { id: uid } = await t.get('INSERT INTO uploads (project_id,filename,user_name,at,changes,file) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', p.id, up.filename, user.name, Date.now(), JSON.stringify(d), up.file);
         await t.all('UPDATE projects SET name = $1, model = $2, upload_id = $3 WHERE id = $4', up.model.name, JSON.stringify(up.model), uid, p.id);
+        await relink(t, p.id, p.model, up.model);
       });
       return send(200, { ok: true });
     }],
@@ -173,6 +194,7 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
         await t.all('UPDATE uploads SET undo = NULL WHERE project_id = $1 AND id <> $2 AND undo IS NOT NULL', p.id, uid);
         saved = uid;
         await t.all('UPDATE projects SET name = $1, model = $2, upload_id = $3 WHERE id = $4', model.name, JSON.stringify(model), uid, p.id);
+        await relink(t, p.id, p.model, model);
       });
       return send(200, { ok: true, changed: true, version: saved, before, after });
     }],
@@ -200,6 +222,7 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
         if (!prev || since.count) uid = (await t.get('INSERT INTO uploads (project_id,filename,user_name,at,changes,file,web) VALUES ($1,$2,$3,$4,$5,$6,TRUE) RETURNING id', p.id, old ? old.filename : cur.filename, user.name, Date.now(), JSON.stringify(since ?? d), file)).id;
         if (prev) await t.all('DELETE FROM uploads WHERE id = $1', cur.id);
         await t.all('UPDATE projects SET name = $1, model = $2, upload_id = $3 WHERE id = $4', model.name, JSON.stringify(model), uid, p.id);
+        await relink(t, p.id, p.model, model);
       });
       return send(200, { ok: true, changed: true });
     }],
@@ -211,6 +234,56 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
       return sendFile(f.filename, f.file);
     }],
     ['DELETE', '/api/projects/:id', async ({ id }) => { await project(id); await db.all('DELETE FROM projects WHERE id = $1', id); return send(200, { ok: true }); }, 'admin'],
+    // 첨부: 자리를 만들고(POST) → 조각을 올리고(PUT) → 마친다(done). 끝나지 않은 것은 보이지 않고 하루 뒤 지운다.
+    ['POST', '/api/projects/:id/attachments', async ({ req, id, user }) => {
+      const b = await json(req), p = await project(id);
+      if (p.upload_id !== b.version) throw new HttpError(409, '그사이 다른 사람이 먼저 고쳤습니다. 새로고침한 뒤 다시 첨부해 주세요.');
+      const tasks = compute(p.model, now()).tasks, at = tasks.findIndex((t) => t.id === b.task);
+      if (at < 0) throw new HttpError(404, '작업을 찾을 수 없습니다.');
+      const filename = String(b.filename ?? '').replace(/[\\/\x00-\x1f]/g, '').trim().slice(-150);
+      if (!kindOf(filename)) throw new HttpError(400, 'PDF, 워드, 엑셀, 파워포인트, 한글, 이미지, ZIP 파일만 첨부할 수 있습니다.');
+      if (!Number.isSafeInteger(b.size) || b.size < 1) throw new HttpError(400, '파일이 비어 있습니다.');
+      if (b.size > MAX_ATTACH) throw new HttpError(413, `첨부 파일은 ${MAX_ATTACH / 1048576}MB까지 올릴 수 있습니다.`);
+      const key = taskKeys(tasks)[at];
+      if ((await db.get('SELECT count(*)::int AS n FROM attachments WHERE project_id = $1 AND task_key = $2 AND ready', p.id, key)).n >= MAX_PER_TASK) throw new HttpError(400, `작업 하나에 ${MAX_PER_TASK}개까지 첨부할 수 있습니다.`);
+      await db.all('DELETE FROM attachments WHERE NOT ready AND at < $1', Date.now() - 864e5);
+      const { id: aid } = await db.get('INSERT INTO attachments (project_id,task_key,filename,size,user_id,user_name,at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id', p.id, key, filename, b.size, user.id, user.name, Date.now());
+      return send(201, { id: aid, part: PART });
+    }],
+    ['PUT', '/api/attachments/:id/part', async ({ req, query, id, user }) => {
+      const f = await attachment(id, false), n = Number(query.get('n'));
+      if (f.user_id !== user.id) throw new HttpError(403, '허용되지 않은 요청입니다.');
+      if (!Number.isInteger(n) || n < 0 || n * PART >= f.size) throw new HttpError(400, '요청 형식이 올바르지 않습니다.');
+      const data = await body(req, PART);
+      if (data.length !== Math.min(PART, f.size - n * PART)) throw new HttpError(400, '파일이 중간에 끊겼습니다. 다시 첨부해 주세요.');
+      if (n === 0 && !kindOf(f.filename).test(data)) throw new HttpError(400, '파일 내용이 확장자와 맞지 않습니다.');
+      await db.all('INSERT INTO attachment_parts (attachment_id, n, data) VALUES ($1,$2,$3) ON CONFLICT (attachment_id, n) DO UPDATE SET data = EXCLUDED.data', f.id, n, data);
+      return send(200, { ok: true });
+    }],
+    ['POST', '/api/attachments/:id/done', async ({ id, user }) => {
+      const f = await attachment(id, false);
+      if (f.user_id !== user.id) throw new HttpError(403, '허용되지 않은 요청입니다.');
+      const got = await db.get('SELECT coalesce(sum(length(data)), 0)::int AS size FROM attachment_parts WHERE attachment_id = $1', f.id);
+      if (got.size !== f.size) throw new HttpError(400, '파일이 중간에 끊겼습니다. 다시 첨부해 주세요.');
+      await db.all('UPDATE attachments SET ready = TRUE WHERE id = $1', f.id);
+      return send(200, { ok: true });
+    }],
+    ['GET', '/api/attachments/:id', async ({ id }) => {
+      const f = await attachment(id, true), kind = kindOf(f.filename), last = Math.ceil(f.size / PART);
+      let n = 0;
+      const data = new ReadableStream({ async pull(c) {
+        const part = n < last && (await db.get('SELECT data FROM attachment_parts WHERE attachment_id = $1 AND n = $2', f.id, n));
+        if (part) { n++; c.enqueue(new Uint8Array(part.data)); }
+        if (n >= last) c.close(); else if (!part) c.error(new Error('첨부 파일 조각이 없습니다.'));
+      } }, { highWaterMark: 0 });
+      return sendFile(f.filename, data, { type: kind.type, inline: kind.inline, plain: 'file' });
+    }],
+    ['DELETE', '/api/attachments/:id', async ({ id, user }) => {
+      const f = await attachment(id, true);
+      if (f.user_id !== user.id && user.role !== 'admin') throw new HttpError(403, '올린 사람이나 관리자만 삭제할 수 있습니다.');
+      await db.all('DELETE FROM attachments WHERE id = $1', f.id);
+      return send(200, { ok: true });
+    }],
     ['GET', '/api/template', async () => sendFile('간트차트_공통양식.xlsx', await readFile(TEMPLATE))],
 
     ['PUT', '/api/me/password', async ({ req, user }) => {

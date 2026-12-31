@@ -1,5 +1,6 @@
 import { h, dialog, pct, tag, tags, label, barClass, meter, num, dday, person } from './common.js';
 import { editTask } from './edit.js';
+import { fileList } from './files.js';
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'], LANES = 5;
 /** 월별 달력. 프로젝트 하나와 전체 일정이 함께 쓴다. dues: [{ at, project }] */
@@ -98,7 +99,7 @@ export function showTask(t, p, { link, onDone } = {}) {
   const row = (k, v) => [h('dt', {}, k), h('dd', {}, v)];
   dialog(t.name, (box, close) => box.append(h('div', { class: 'title' }, person(t.assignee), h('h2', {}, t.name), tags(t)),
     h('dl', { class: 'detail' }, link && row('프로젝트', p.name), row('단계', [t.phase, t.group].filter(Boolean).join(' · ')), row('기간', t.start && t.end ? `${t.start} ~ ${t.end} (${t.duration}일)` : '일정 없음'),
-      row('진행률', h('span', {}, meter(t.progress), pct(t.progress))), row('남은 기간', t.progress >= 1 ? '완료' : t.end ? dday(num(t.end) - num(p.today)) : '-'), row('완료 기준', t.criteria || '-'), p.columns.map((c) => row(c, t.extra[c] ?? '-'))),
+      row('진행률', h('span', {}, meter(t.progress), pct(t.progress))), row('남은 기간', t.progress >= 1 ? '완료' : t.end ? dday(num(t.end) - num(p.today)) : '-'), row('완료 기준', t.criteria || '-'), row('산출물', h('div', {}, t.output && h('div', {}, t.output), fileList({ p, t, onDone: async () => { close(); await onDone?.(); } }))), p.columns.map((c) => row(c, t.extra[c] ?? '-'))),
     h('footer', {}, link && h('a', { class: 'btn', href: `/projects/${p.id}#calendar` }, '프로젝트 일정 보기'), h('button', { class: 'btn', onclick: close }, '닫기'), onDone && h('button', { class: 'btn primary', onclick: () => { close(); editTask({ p, t, onDone }); } }, '편집'))));
 }
 export function showTasks(title, list, sub, open) {
