@@ -73,7 +73,7 @@ export function compute(model, todaySerial) {
     return {
       start: on.length ? toIso(Math.min(...on.map((t) => t.start))) : null,
       end: on.length ? toIso(Math.max(...on.map((t) => t.expected))) : null,
-      progress, state, remaining: list.filter((t) => t.progress < 1).length, total: list.length,
+      progress, plan: on.length ? sum(on, (t) => planned(t, now)) / sum(on, (t) => t.days) : 0, state, remaining: list.filter((t) => t.progress < 1).length, total: list.length,
     };
   };
 
