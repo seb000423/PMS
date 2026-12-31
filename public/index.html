@@ -5,26 +5,28 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>로그인 · ONE PMS</title>
 <link rel="preload" href="/assets/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/assets/login-bg.jpg" as="image">
+<link rel="preload" href="/assets/login-arm.webp" as="image">
 <link rel="stylesheet" href="/app.css">
 <script type="module" src="/js/index.js"></script>
 </head>
 <body class="landing wait">
-<div class="stage" aria-hidden="true"><video muted loop playsinline preload="auto" poster="/assets/login-bg.jpg" tabindex="-1"></video></div>
-<div class="intro" role="status" aria-label="불러오는 중"><img src="/assets/logo.png" alt="" width="252" height="26"><i></i></div>
 <main class="login">
+  <div class="arm" aria-hidden="true"><img src="/assets/login-arm.webp" alt="" width="900" height="900" draggable="false"><canvas></canvas></div>
   <section class="login-form">
-    <img src="/assets/logo.png" alt="ONE AUTOMATION" width="252" height="26">
-    <h1 id="title">프로젝트 관리 시스템</h1>
-    <p id="lead">계정으로 로그인하세요.</p>
-    <form id="form">
-      <label id="name-field" hidden>이름<input name="name" autocomplete="name" maxlength="40"></label>
-      <label>아이디<input name="login" autocomplete="username" required autocapitalize="none" spellcheck="false"></label>
-      <label>비밀번호<input name="password" type="password" autocomplete="current-password" required></label>
-      <label id="code-field" hidden>설치 코드<input name="code" type="password" autocomplete="off"></label>
-      <p class="error" id="error" role="alert" hidden></p>
-      <button class="btn primary" id="submit">로그인</button>
-    </form>
+    <img src="/assets/logo.png" alt="ONE AUTOMATION" width="226" height="23">
+    <div class="late">
+      <h1 id="title">PMS <span>(프로젝트 관리 시스템)</span></h1>
+      <p id="lead" hidden></p>
+      <form id="form">
+        <label id="name-field" hidden>이름<input name="name" autocomplete="name" maxlength="40"></label>
+        <label>아이디<input name="login" autocomplete="username" required autocapitalize="none" spellcheck="false"></label>
+        <div class="secret"><label>비밀번호<input name="password" type="password" autocomplete="current-password" required></label>
+          <button class="reveal" type="button" aria-pressed="false" aria-label="비밀번호 보기"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.6 12C4.4 7.7 8 5.5 12 5.5s7.6 2.2 10.4 6.5C19.6 16.3 16 18.5 12 18.5S4.4 16.3 1.6 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16"/></svg></button></div>
+        <label id="code-field" hidden>설치 코드<input name="code" type="password" autocomplete="off"></label>
+        <p class="error" id="error" role="alert" hidden></p>
+        <button class="btn primary" id="submit">로그인</button>
+      </form>
+    </div>
   </section>
 </main></body>
 </html>

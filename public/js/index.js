@@ -1,17 +1,48 @@
 import { h, $, api } from './common.js';
 intro();
-/** 로고 아래로 선이 지나가다가, 배경이 준비되면 선이 화면 끝까지 늘어나고 위아래로 열린다. */
+/** 로봇 팔을 받침부터 집게까지 선으로 그리고, 다 그려지면 완성된 그림과 입력 칸을 보여 준다. 모두 4초, 탭마다 한 번. */
 async function intro() {
-  const to = (name) => { document.body.className = `landing ${name}`; }, wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, video = $('.stage video');
-  // 휴대폰과 데이터 절약 모드에서는 움직이는 배경 대신 정지 화면만 쓴다.
-  const moving = !calm && innerWidth > 820 && !navigator.connection?.saveData;
-  if (moving) { video.src = `/assets/login-bg.${video.canPlayType('video/webm; codecs="vp9"') ? 'webm' : 'mp4'}`; video.play().catch(() => {}); }
+  const to = (name) => { document.body.className = `landing ${name}`; };
   let seen = false; try { seen = Boolean(sessionStorage.intro); sessionStorage.intro = '1'; } catch { /* 저장을 막아 둔 브라우저 */ }
-  if (seen || calm) return to('ready');
-  // 모두 4초. 선이 두 번 지나간 뒤 열리고, 영상이 늦으면 그동안 첫 장면 그림이 보인다.
-  await wait(2200);
-  to('line'); await wait(850); to('open'); await wait(900); to('ready');
+  if (seen || matchMedia('(prefers-reduced-motion: reduce)').matches) return to('ready');
+  const began = performance.now();
+  try {
+    const img = $('.arm img'), late = new Promise((_, no) => { setTimeout(no, 2500); });
+    const [{ w, h: tall, paths }] = await Promise.race([Promise.all([fetch('/assets/login-arm.json').then((r) => r.json()), img.decode()]), late]);
+    to('draw');
+    await draw($('.arm canvas'), img, w, tall, paths, Math.max(1500, 3400 - (performance.now() - began)));
+  } catch { /* 그림을 받지 못하면 바로 로그인 칸을 연다. */ }
+  to('ready');
+}
+/** 굵은 붓이 선을 따라가며 완성된 그림을 조금씩 드러낸다. */
+function draw(canvas, img, w, tall, paths, ms) {
+  const box = canvas.getBoundingClientRect(), scale = Math.min(1, (box.width * devicePixelRatio) / w);
+  canvas.width = w * scale; canvas.height = tall * scale;
+  const brush = new OffscreenCanvas(canvas.width, canvas.height), b = brush.getContext('2d'), c = canvas.getContext('2d');
+  b.scale(scale, scale); b.lineWidth = 9; b.lineCap = b.lineJoin = 'round';
+  const lines = paths.map(([at, p]) => {
+    const sum = [0]; for (let i = 2; i < p.length; i += 2) sum.push(sum.at(-1) + Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]));
+    const all = sum.at(-1), take = .1 + .22 * Math.min(1, all / 900);
+    return { p, sum, all, from: at * (1 - take), take, i: 1, done: 0 };
+  });
+  const step = (l, t) => {
+    const goal = l.all * Math.min(1, (t - l.from) / l.take); if (goal <= l.done) return;
+    const spot = (d) => { while (l.i < l.sum.length - 1 && l.sum[l.i] < d) l.i++; const k = (d - l.sum[l.i - 1]) / (l.sum[l.i] - l.sum[l.i - 1] || 1), n = l.i * 2; return [l.p[n - 2] + (l.p[n] - l.p[n - 2]) * k, l.p[n - 1] + (l.p[n + 1] - l.p[n - 1]) * k]; };
+    b.moveTo(...spot(l.done)); const first = l.i, end = spot(goal);
+    for (let i = first; i < l.i; i++) b.lineTo(l.p[i * 2], l.p[i * 2 + 1]);
+    b.lineTo(...end); l.done = goal;
+  };
+  return new Promise((ok) => {
+    const start = performance.now();
+    const frame = (now) => {
+      const x = Math.min(1, (now - start) / ms), t = x < .5 ? 2 * x * x : 1 - 2 * (1 - x) ** 2;
+      b.beginPath(); for (const l of lines) if (t > l.from && l.done < l.all) step(l, t); b.stroke();
+      c.globalCompositeOperation = 'copy'; c.drawImage(brush, 0, 0);
+      c.globalCompositeOperation = 'source-in'; c.drawImage(img, 0, 0, canvas.width, canvas.height);
+      if (x < 1) requestAnimationFrame(frame); else ok();
+    };
+    requestAnimationFrame(frame);
+  });
 }
 const form = $('#form'), err = $('#error');
 let setup = false;
@@ -20,12 +51,16 @@ api('GET', '/api/session').then((s) => {
   setup = s.needsSetup;
   if (!setup) return;
   $('#title').textContent = '관리자 계정 만들기';
-  $('#lead').textContent = '처음 한 번만 만듭니다. 팀원 계정은 로그인한 뒤 추가할 수 있습니다.';
+  $('#lead').hidden = false; $('#lead').textContent = '처음 한 번만 만듭니다. 팀원 계정은 로그인한 뒤 추가할 수 있습니다.';
   $('#name-field').hidden = false; form.elements.name.required = true;
   if (s.needsCode) { $('#code-field').hidden = false; form.code.required = true; }
   form.password.minLength = 8; form.password.autocomplete = 'new-password';
   $('#submit').textContent = '계정 만들고 시작하기';
 }).catch((e) => { err.textContent = e.message; err.hidden = false; });
+$('.reveal').addEventListener('click', (e) => {
+  const show = form.password.type === 'password'; form.password.type = show ? 'text' : 'password';
+  e.currentTarget.setAttribute('aria-pressed', String(show)); form.password.focus();
+});
 form.addEventListener('submit', async (e) => {
   e.preventDefault(); err.hidden = true; $('#submit').disabled = true;
   try {
