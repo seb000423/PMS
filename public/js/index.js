@@ -10,8 +10,8 @@ async function intro() {
   let seen = false; try { seen = Boolean(sessionStorage.intro); sessionStorage.intro = '1'; } catch { /* 저장을 막아 둔 브라우저 */ }
   if (seen || calm) return to('ready');
   // 모두 4초. 선이 두 번 지나간 뒤 열리고, 영상이 늦으면 그동안 첫 장면 그림이 보인다.
-  await wait(2680);
-  to('line'); await wait(560); to('open'); await wait(760); to('ready');
+  await wait(2200);
+  to('line'); await wait(850); to('open'); await wait(900); to('ready');
 }
 const form = $('#form'), err = $('#error');
 let setup = false;
