@@ -38,11 +38,11 @@ function over(p) { return p.status !== '완료' && p.slip > 0; }
 function summary(all) {
   const color = { 지연: 'var(--late)', 주의: 'var(--warn)', 정상: 'var(--run)', '시작 전': 'var(--todo)', 완료: 'var(--done)' };
   const groups = ORDER.map((k) => [k, all.filter((p) => p.status === k)]).filter(([k, list]) => list.length || k === '지연' || k === '정상' || k === '완료');
-  const going = all.filter((p) => !['완료', '시작 전'].includes(p.status)).length, cap = 4;
-  return h('section', { class: 'card now-pj' }, h('h2', {}, '프로젝트 진행 현황'), h('div', {},
-    ring(groups.map(([k, list]) => [list.length / all.length, color[k]]), `${going}개`, { label: `진행 중인 프로젝트 ${going}개`, cap: '진행 중' }),
-    h('dl', {}, groups.map(([k, list]) => h('div', {}, h('dt', {}, h('i', { style: { background: color[k] } }), k, h('b', {}, `${list.length}개`)),
-      h('dd', {}, list.slice(0, cap).map((p) => h('a', { href: `/projects/${p.id}` }, p.name)), list.length > cap && h('span', { class: 'muted' }, `외 ${list.length - cap}개`)))))));
+  const going = all.filter((p) => !['완료', '시작 전'].includes(p.status)).length, cap = 3;
+  return h('section', { class: 'now-pj', 'aria-label': '프로젝트 진행 현황' },
+    h('div', { class: 'card' }, ring(groups.map(([k, list]) => [list.length / all.length, color[k]]), `${going}개`, { label: `진행 중인 프로젝트 ${going}개`, cap: '진행 중' })),
+    groups.map(([k, list]) => h('div', { class: 'card' }, h('h2', {}, k), h('b', { style: { color: list.length ? color[k] : 'var(--ink-3)' } }, `${list.length}개`),
+      list.slice(0, cap).map((p) => h('a', { href: `/projects/${p.id}` }, p.name)), list.length > cap && h('span', { class: 'muted' }, `외 ${list.length - cap}개`))));
 }
 /** 고리 하나. parts는 [비율, 색]이고 차례로 이어 그린다. */
 function ring(parts, text, { label, cap }) {
