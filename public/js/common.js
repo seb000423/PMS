@@ -116,7 +116,7 @@ export async function shell({ current, project, views, view }) {
   const group = h('p', { class: 'group one' }, '프로젝트');
   side.append(...[
       h('a', { class: 'logo', href: '/dashboard' }, h('img', { src: '/assets/logo.png', alt: 'ONE AUTOMATION', width: 630, height: 65 })), toggle,
-      h('nav', { 'aria-label': '주 메뉴' }, link('/dashboard', '전체 현황', current === 'dashboard'), link('/calendar', '전체 일정 (캘린더)', current === 'calendar'), user.role === 'admin' && link('/accounts', '계정 관리', current === 'accounts')),
+      h('nav', { 'aria-label': '주 메뉴' }, link('/dashboard', '전체 현황', current === 'dashboard'), link('/calendar', '전체 일정', current === 'calendar'), user.role === 'admin' && link('/accounts', '계정 관리', current === 'accounts')),
       project && group, project && nav,
       h('div', { class: 'foot' },
         h('div', { class: 'who' }, user.name),
