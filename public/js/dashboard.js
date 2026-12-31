@@ -5,7 +5,7 @@ import { showTask, showTasks } from './calendar.js';
 const { main } = await shell({ current: 'dashboard' });
 const ORDER = ['지연', '주의', '정상', '시작 전', '완료'];
 let filter = null, query = '';
-const work = {}, STEPS = new URLSearchParams(location.search).get('step') === 'dots' ? 'stops' : 'fill';
+const work = {};
 /** 건수를 누르면 그 작업들을 연다. 건수와 목록은 같은 배열이다. */
 const LISTS = [['지연', (t) => t.state === '지연', 'bad'], ['승인 대기', (t) => t.input === '승인 요청', ''], ['담당자 미지정', (t) => !t.assignee, '']];
 await load();
@@ -62,7 +62,7 @@ function projects(all, open) {
     return h('div', { class: 'pj' },
       h('div', { class: 'pj-name' }, h('a', { href: `/projects/${p.id}`, title: p.name }, p.name), tag(p.status)),
       h('div', { class: 'pj-pct' }, h('b', {}, pct(p.actual)), h('span', { class: 'small muted' }, done ? '' : `계획보다 ${gapText(gap)}`)),
-      h('div', { class: `pj-steps ${STEPS}` }, p.phases.map((f) => h('div', { class: `step ${barClass(f.state)}`, style: { '--v': pct(f.progress) }, title: `${f.name} · ${f.state} · ${pct(f.progress)}${f.start ? ` · ${f.start} ~ ${f.end}` : ''}` }, h('i', { 'aria-hidden': 'true' }), h('span', {}, f.name), h('b', {}, f.state === '완료' ? '완료' : f.progress > 0 || ['진행 중', '지연'].includes(f.state) ? pct(f.progress) : '예정')))),
+      h('div', { class: 'pj-steps' }, p.phases.map((f) => h('div', { class: `step ${barClass(f.state)}`, title: `${f.name} · ${f.state} · ${pct(f.progress)}${f.start ? ` · ${f.start} ~ ${f.end}` : ''}` }, h('i', { 'aria-hidden': 'true' }), h('span', {}, f.name), h('b', {}, f.state === '완료' ? '완료' : f.progress > 0 || ['진행 중', '지연'].includes(f.state) ? pct(f.progress) : '예정')))),
       h('div', { class: 'pj-due' }, h('b', { class: !done && p.daysLeft < 0 ? 'bad' : '' }, done ? '완료' : dday(p.daysLeft)), h('span', { class: `small ${over(p) ? 'bad' : 'muted'}` }, over(p) ? `${p.slip}일 초과 예상` : p.deadline.slice(5))),
       h('div', { class: 'pj-check' }, checks.length ? checks.map(([k, list, cls]) => h('button', { class: cls, 'aria-expanded': String(work.open === `${p.id} ${k}`), 'data-key': `${p.id} ${k}`, onclick: (e) => { const { key } = e.currentTarget.dataset; work.open = work.open === key ? null : key; draw(); body.querySelector(`[data-key="${key}"]`)?.focus(); } }, k.replace('담당자 ', ''), h('b', {}, list.length))) : h('span', { class: 'muted' }, '없음')),
       checks.filter(([k]) => work.open === `${p.id} ${k}`).map(([k, list]) => h('ul', { class: 'pj-open', 'aria-label': `${p.name} ${k}` }, list.map((t) => h('li', {}, h('button', { onclick: () => showTask(t, t.p, { link: true, onDone: load }) }, person(t.assignee), h('b', {}, t.name), h('span', { class: 'muted' }, t.phase), h('span', { class: k === '지연' ? 'bad' : '' }, why(k, t))))))));
