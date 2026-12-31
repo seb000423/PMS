@@ -172,38 +172,44 @@ export function addTask({ p, all, onDone }) {
 
 /** 프로젝트 이름과 날짜, 단계와 기능 그룹의 이름을 고친다. */
 export function editProject({ p, onDone, onRemove }) {
-  shellForm('프로젝트 편집', ({ ok }) => {
+  shellForm('프로젝트 편집', () => {
     const name = input(bare(p.name), { required: true, maxlength: 100 }), start = dateInput(p.start, { required: true }), deadline = dateInput(p.deadline, { required: true });
-    const parts = p.phases.filter((f) => f.row).flatMap((f) => [{ ...f, top: true }, ...f.groups.map((g) => ({ ...g, of: f.row }))]).map((x) => ({ ...x, el: input(x.name, { required: true, maxlength: 100, 'aria-label': `${x.top ? '단계' : '기능 그룹'} 이름` }), gone: false }));
-    const lines = parts.map((x) => {
-      const line = h('div', { class: x.top ? '' : 'in' }, x.el, h('span', { class: 'muted small count' }, `${x.total}건`));
-      const mark = (y, on) => { y.gone = on; y.el.disabled = on; y.line.classList.toggle('gone', on); y.button.textContent = on ? '되돌리기' : '삭제'; };
-      x.button = h('button', { class: 'btn', type: 'button', onclick: () => { const on = !x.gone; mark(x, on); if (x.top) parts.filter((y) => y.of === x.row).forEach((y) => mark(y, on)); count(); } }, '삭제');
-      line.append(x.button); x.line = line; return line;
-    });
-    // 단계를 지우면 그 안의 작업도 지워진다. 몇 건인지 버튼에 적고 한 번 더 묻는다.
-    let sure = false;
-    const list = h('div', { class: 'parts' }, lines), clear = h('button', { class: 'btn small', type: 'button', 'aria-pressed': 'false', onclick: () => { const on = list.classList.toggle('removing'); clear.setAttribute('aria-pressed', String(on)); clear.textContent = on ? '선택 끝내기' : '삭제할 항목 선택'; } }, '삭제할 항목 선택');
-    const warn = h('p', { class: 'error', role: 'alert', hidden: true }), lost = () => parts.filter((x) => x.gone && !(x.of && parts.find((y) => y.row === x.of).gone)).reduce((a, x) => a + x.total, 0);
-    const count = () => { const n = lost(); sure = false; warn.hidden = true; ok.textContent = '저장'; if (n) { warn.hidden = false; warn.textContent = `작업 ${n}건이 함께 삭제됩니다.`; } ok.classList.remove('danger-fill'); };
+    const parts = p.phases.filter((f) => f.row).flatMap((f) => [{ ...f, top: true }, ...f.groups.map((g) => ({ ...g, of: f.row }))]).map((x) => ({ ...x, el: input(x.name, { required: true, maxlength: 100, 'aria-label': `${x.top ? '단계' : '기능 그룹'} 이름` }) }));
+    const lines = parts.map((x) => h('div', { class: x.top ? '' : 'in' }, x.el, h('span', { class: 'muted small count' }, `${x.total}건`)));
+    const dirty = () => name.value !== bare(p.name) || start.value !== p.start || deadline.value !== p.deadline || parts.some((x) => x.el.value !== x.name);
+    const hint = h('p', { class: 'error', role: 'alert', hidden: true });
     return {
-      left: onRemove && h('button', { class: 'btn danger', type: 'button', onclick: (e) => { e.target.closest('dialog').close(); onRemove(); } }, '프로젝트 삭제'),
+      left: h('button', { class: 'quiet', type: 'button', onclick: (e) => { if (dirty()) { hint.textContent = '바꾼 내용을 먼저 저장해 주세요.'; hint.hidden = false; return; } e.target.closest('dialog').close(); removeParts({ p, onDone, onRemove }); } }, onRemove ? '단계 · 프로젝트 삭제' : '단계 삭제'),
       body: [label('프로젝트명', name), h('div', { class: 'pair' }, label('시작일', start.box), label('마감일', deadline.box)),
-        h('fieldset', {}, h('legend', {}, '단계와 기능 그룹'), list, clear), warn],
+        h('fieldset', {}, h('legend', {}, '단계와 기능 그룹'), h('div', { class: 'parts' }, lines)), hint],
       submit: () => {
         const project = {}, edits = {};
         if (name.value !== bare(p.name)) project.name = name.value;
         if (start.value !== p.start) project.start = start.value;
         if (deadline.value !== p.deadline) project.deadline = deadline.value;
         if (Object.keys(project).length) edits.project = project;
-        const names = parts.filter((x) => !x.gone && x.el.value !== x.name).map((x) => ({ row: x.row, name: x.el.value })), remove = parts.filter((x) => x.gone).map((x) => x.row);
-        if (names.length) edits.names = names; if (remove.length) edits.remove = remove;
-        if (lost() && !sure) {
-          sure = true; warn.hidden = false; warn.textContent = `삭제한 단계의 작업 ${lost()}건이 함께 지워집니다. 계속하려면 한 번 더 눌러 주세요.`;
-          ok.textContent = '삭제 확인'; ok.classList.add('danger-fill'); return false;
-        }
+        const names = parts.filter((x) => x.el.value !== x.name).map((x) => ({ row: x.row, name: x.el.value }));
+        if (names.length) edits.names = names;
         return Object.keys(edits).length ? save(p, edits, onDone) : toast('바뀐 내용이 없습니다.');
       },
     };
+  });
+}
+
+/** 단계와 기능 그룹, 프로젝트를 지우는 창. 편집 창과 나눠 두어 고치다가 지우는 일이 없게 한다. */
+function removeParts({ p, onDone, onRemove }) {
+  dialog('삭제', (box, close) => {
+    const err = h('p', { class: 'error', role: 'alert', hidden: true }), sum = h('p', { class: 'muted', role: 'status' }), ok = h('button', { class: 'btn danger', disabled: true }, '삭제');
+    const rows = p.phases.filter((f) => f.row).flatMap((f) => [{ x: f }, ...f.groups.map((g) => ({ x: g, of: f.row }))]).map((r) => ({ ...r, el: h('input', { type: 'checkbox' }) }));
+    const show = () => {
+      for (const r of rows) if (r.of) { const up = rows.find((y) => y.x.row === r.of).el.checked; r.el.disabled = up; if (up) r.el.checked = true; }
+      const on = rows.filter((r) => r.el.checked), n = on.filter((r) => !(r.of && r.el.disabled)).reduce((a, r) => a + r.x.total, 0);
+      ok.disabled = !on.length; sum.textContent = on.length ? `작업 ${n}건이 함께 삭제됩니다.` : '삭제할 단계나 기능 그룹을 고르세요.';
+    };
+    rows.forEach((r) => r.el.addEventListener('change', () => { if (!r.of && !r.el.checked) rows.filter((y) => y.of === r.x.row).forEach((y) => { y.el.checked = false; }); show(); }));
+    ok.addEventListener('click', async () => { ok.disabled = true; err.hidden = true; try { await save(p, { remove: rows.filter((r) => r.el.checked).map((r) => r.x.row) }, onDone); close(); } catch (e) { err.textContent = e.message; err.hidden = false; ok.disabled = false; } });
+    show();
+    box.append(h('h2', {}, '단계 삭제'), h('div', { class: 'picks' }, rows.map((r) => h('label', { class: r.of ? 'in' : '' }, r.el, h('span', {}, r.x.name), h('span', { class: 'muted small' }, `${r.x.total}건`)))), sum, err,
+      h('footer', {}, onRemove && h('button', { class: 'quiet', onclick: () => { close(); onRemove(); } }, '프로젝트 전체 삭제'), h('button', { class: 'btn', onclick: close }, '취소'), ok));
   });
 }

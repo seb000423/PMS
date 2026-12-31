@@ -55,18 +55,19 @@ function overview() {
   const next = p.tasks.filter((t) => t.state === '예정').sort((x, y) => num(x.start) - num(y.start));
   return [
     h('div', { class: 'kpis' },
-      kpi('계획 대비', gapText(gap), '', `실제 ${pct(p.actual)}, 계획 ${pct(p.plan)}`, gap < 0 ? 'bad' : gap > 0 ? 'good' : ''),
-      kpi('지연 작업', String(c['지연']), '건', c['지연'] ? [k.days && `최대 ${k.days}일 지남`, c['지연'] - overdue && `시작 늦음 ${c['지연'] - overdue}건`].filter(Boolean).join(', ') : '늦어진 작업 없음', c['지연'] ? 'bad' : 'good', false, lateTasks.length && (() => openList('지연 작업', lateTasks))),
+      kpi('계획 대비', gapText(gap), '', `실제 ${pct(p.actual)}, 계획 ${pct(p.plan)}`, ''),
+      kpi('지연 작업', String(c['지연']), '건', c['지연'] ? [k.days && `최대 ${k.days}일 지남`, c['지연'] - overdue && `시작 늦음 ${c['지연'] - overdue}건`].filter(Boolean).join(', ') : '늦어진 작업 없음', c['지연'] ? 'bad' : '', false, lateTasks.length && (() => openList('지연 작업', lateTasks))),
       kpi('승인 대기', String(k.waiting.length), '건', k.waiting.length ? names(k.waiting) : '기다리는 승인 없음', '', false, k.waiting.length && (() => openList('승인 대기', k.waiting))),
-      kpi('담당자 미지정', String(k.nobody.length), '건', `남은 작업 ${rest}건 중`, k.nobody.length ? 'bad' : '', false, k.nobody.length && (() => openList('담당자 미지정', k.nobody))),
+      kpi('담당자 미지정', String(k.nobody.length), '건', `남은 작업 ${rest}건 중`, '', false, k.nobody.length && (() => openList('담당자 미지정', k.nobody))),
       kpi('마감까지', dday(p.daysLeft), '', !p.expectedEnd ? `마감일 ${p.deadline}` : `완료 예정 ${p.expectedEnd}${p.slip > 0 ? `, ${p.slip}일 늦음` : ''}`, p.slip > 0 || (p.daysLeft < 0 && p.status !== '완료') ? 'bad' : '')),
     h('div', { class: 'three' },
       taskBox('지연 · 확인할 작업', urgent, (t) => (!t.end ? '' : t.overdue || t.state !== '지연' ? `${md(t.end)} 종료` : `${md(t.start)} 시작`), (t) => (t.state === '지연' ? (t.overdue ? `${t.late}일 지남` : t.late ? `시작 ${t.late}일 지남` : '오늘 시작') : left(t.end)), '확인할 작업 없음', 'bad'),
       taskBox('진행 중 작업', doingNow, (t) => `${md(t.start)} ~ ${md(t.end)}`, (t) => left(t.end), '진행 중인 작업 없음', '', doing.length > doingNow.length && `승인 대기·반려 ${doing.length - doingNow.length}건은 왼쪽`),
       taskBox('예정 작업', next, (t) => `${md(t.start)} ~ ${md(t.end)}`, (t) => `${num(t.start) - num(p.today)}일 뒤`, '예정 작업 없음')),
-    h('section', { class: 'card' }, h('header', {}, h('h2', {}, '담당자별 업무량'), h('div', { class: 'key' }, LOAD.filter(([n, , of]) => !of || p.tasks.some((t) => of.includes(t.state))).map(([k, c]) => h('span', {}, h('i', { class: `sq ${c}` }), k)))), workload()),
-    h('section', { class: 'card' }, h('header', {}, h('h2', {}, '단계별 계획과 실제'), h('div', { class: 'key' }, h('span', {}, h('i', { class: 'bplan' }), '계획'), h('span', {}, h('i', { class: 'bact' }), '실제'))), phaseTable(p.phases, p.tasks)),
-    h('section', { class: 'card' }, h('header', {}, h('h2', {}, '계획 대비 진행률'), h('div', { class: 'key' }, h('span', {}, h('i', { class: 'lineplan' }), '계획 ', h('b', {}, pct(p.plan))), h('span', {}, h('i', { class: 'lineact' }), '실제 ', h('b', {}, pct(p.actual))), h('button', { class: 'tool', 'aria-label': '계획 대비 진행률 크게 보기', title: '크게 보기', onclick: () => wide('계획 대비 진행률', () => sCurve(p)) }, expandIcon()))), sCurve(p)),
+    h('div', { class: 'charts even' },
+      h('section', { class: 'card' }, h('header', {}, h('h2', {}, '담당자별 업무량'), h('div', { class: 'key' }, LOAD.map(([n, cls, of]) => { const list = p.tasks.filter((t) => (of ? of.includes(t.state) : t.state === n)); return (list.length > 0 || !of) && h('button', { disabled: !list.length, 'aria-label': `${n} 작업 ${list.length}건 보기`, onclick: () => openList(`${n} 작업`, list) }, h('i', { class: `sq ${cls}` }), n, h('b', {}, String(list.length))); }))), workload()),
+      h('section', { class: 'card' }, h('header', {}, h('h2', {}, '계획 대비 진행률'), h('div', { class: 'key' }, h('span', {}, h('i', { class: 'lineplan' }), '계획 ', h('b', {}, pct(p.plan))), h('span', {}, h('i', { class: 'lineact' }), '실제 ', h('b', {}, pct(p.actual))), h('button', { class: 'tool', 'aria-label': '계획 대비 진행률 크게 보기', title: '크게 보기', onclick: () => wide('계획 대비 진행률', () => sCurve(p)) }, expandIcon()))), sCurve(p))),
+    h('section', { class: 'card' }, h('header', {}, h('h2', {}, '단계별 계획과 실제'), h('div', { class: 'key' }, h('span', {}, h('i', { class: 'tick' }), '계획'), h('span', {}, h('i', { class: 'bact' }), '실제'))), phaseTable(p.phases, p.tasks)),
   ];
 }
 
@@ -79,15 +80,14 @@ function wide(title, build) {
 }
 function workload() {
   const line = (n, mine) => ({ n, mine, late: mine.filter((t) => t.state === '지연').length });
-  const all = line('전체', p.tasks), nobody = line('', p.tasks.filter((t) => !t.assignee));
+  const nobody = line('', p.tasks.filter((t) => !t.assignee));
   const rows = busy().filter((n) => n !== '없음').map((n) => line(n, p.tasks.filter((t) => t.assignee === n))).sort((a, b) => b.late - a.late || b.mine.length - a.mine.length);
   const max = Math.max(1, ...[...rows, nobody].map((r) => r.mine.length));
-  const draw = (r, cls, size, first) => { const who = cls === 'all' ? '전체' : r.n || '미지정'; return h('div', { class: `load-row ${cls}` }, first,
+  const draw = (r, cls, size, first) => { const who = r.n || '미지정'; return h('div', { class: `load-row ${cls}` }, first,
     h('span', { class: 'load-bar' }, LOAD.map(([k, c, of]) => { const list = r.mine.filter((t) => (of ? of.includes(t.state) : t.state === k)); return list.length > 0 && h('button', { class: c, title: `${who} · ${k} ${list.length}건`, 'aria-label': `${who} ${k} 작업 ${list.length}건 보기`, style: { width: `${(list.length / size) * 100}%` }, onclick: () => openList(`${who} · ${k}`, list) }, String(list.length)); })),
     h('b', {}, `${r.mine.length}건`)); };
   const go = (r) => h('button', { class: 'load-name', 'aria-label': `${r.n || '미지정'} 작업 ${r.mine.length}건 보기`, onclick: () => { state.person = r.n || '없음'; location.hash = 'people'; } }, person(r.n));
-  return h('div', { class: 'load' }, draw(all, 'all', Math.max(1, p.tasks.length), h('span', {}, '전체')),
-    nobody.mine.length > 0 && draw(nobody, 'nobody', max, go(nobody)), rows.map((r) => draw(r, '', max, go(r))));
+  return h('div', { class: 'load' }, nobody.mine.length > 0 && draw(nobody, 'nobody', max, go(nobody)), rows.map((r) => draw(r, '', max, go(r))));
 }
 function names(list) { const who = [...new Set(list.map((t) => t.assignee || '미지정'))]; return who.slice(0, 2).join(', ') + (who.length > 2 ? ` 외 ${who.length - 2}명` : ''); }
 function md(iso) { return iso.slice(5); }
@@ -98,10 +98,9 @@ function taskBox(title, list, date, remain, none, tone, note) {
         h('div', { class: 'r small' }, h('span', { class: 'muted one', title: [t.phase, t.group].filter(Boolean).join(' · ') }, [date(t), t.phase].filter(Boolean).join(' · ')), h('span', { class: tone ?? '' }, remain(t)))))) : h('p', { class: 'empty' }, none));
 }
 
-/** 위는 오늘까지 했어야 할 만큼, 아래는 실제로 한 만큼 */
+/** 막대는 실제로 한 만큼, 세로선은 오늘까지 했어야 할 만큼 */
 function planBars(x) {
-  const bar = (cls, v) => h('span', { class: `pbar ${cls}` }, h('i', { style: { width: `${v * 100}%` } }));
-  return h('div', { class: 'pa', role: 'img', 'aria-label': `계획 ${pct(x.plan)}, 실제 ${pct(x.progress)}` }, bar('', x.plan), h('span', {}, pct(x.plan)), bar(barClass(x.state), x.progress), h('b', {}, pct(x.progress)));
+  return h('div', { class: 'pa', role: 'img', 'aria-label': `계획 ${pct(x.plan)}, 실제 ${pct(x.progress)}` }, h('span', { class: `pbar ${barClass(x.state)}` }, h('i', { style: { width: `${x.progress * 100}%` } }), x.plan > 0 && h('u', { style: { left: `calc(${x.plan * 100}% - ${x.plan >= 1 ? 2 : 1}px)` } })), h('b', {}, pct(x.progress)), h('span', {}, `/ ${pct(x.plan)}`));
 }
 /** 단계와 세부 작업을 한 표에 두어 열이 어긋나지 않게 한다. */
 function phaseTable(list, tasks) {
@@ -126,7 +125,7 @@ function phaseTable(list, tasks) {
     return [row(`phase ${on ? 'on' : ''}`, h('button', { class: 'fold', 'data-phase': f.id, 'aria-expanded': String(on) }, `${f.no}. ${f.name}`), { ...f, over: open(f).days }, f.state, block(f), extra.map(() => h('td', {})), { onclick: flip }), ...(on ? details(f) : [])];
   })); cards(table); };
   const table = h('table', { class: 'phases', style: { 'min-width': `${wide}px` } }, h('colgroup', {}, cols.map((w) => h('col', { style: { width: `${w}%` } }))),
-    h('thead', {}, h('tr', {}, ['단계 / 담당자 · 작업', '기간', '계획 · 실제', '상태', '남은 기간', '남은 작업 · 완료 기준', ...extra].map((t) => h('th', {}, t)))), body);
+    h('thead', {}, h('tr', {}, ['단계 / 담당자 · 작업', '기간', '실제 / 계획', '상태', '남은 기간', '남은 작업 · 완료 기준', ...extra].map((t) => h('th', {}, t)))), body);
   draw();
   return h('div', { class: 'scroll' }, table);
 }
