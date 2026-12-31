@@ -33,18 +33,21 @@ function render(all) {
 function openList(title, list) { showTasks(title, list, (t) => t.p.name, (t) => showTask(t, t.p, { link: true, onDone: load })); }
 function over(p) { return p.status !== '완료' && p.slip > 0; }
 
-/** 맨 위: 처리할 것 네 가지. 숫자 옆에 무엇인지 두 개까지 바로 적고, 제목을 누르면 전체 목록을 연다. */
+/** 맨 위: 확인할 작업을 프로젝트별로 묶는다. 한 작업에 이유가 둘이어도 한 줄이다. 전체 건수를 누르면 종류별 목록을 연다. */
 function summary(all, open) {
-  const late = all.filter(over).sort((a, b) => b.slip - a.slip), size = 2;
-  const box = (title, n, unit, cls, rows, all) => h('section', { class: `sum-box ${n ? cls : 'none'}` },
-    h(all && n ? 'button' : 'div', { class: 'sum-head', onclick: all && n ? all : null }, h('span', {}, title), h('b', {}, String(n), h('small', {}, unit))),
-    n ? h('ul', {}, rows.slice(0, size)) : h('p', { class: 'muted' }, '없음'),
-    n > size && (all ? h('button', { class: 'sum-more', onclick: all }, `외 ${n - size}${unit} 더 보기`) : h('span', { class: 'sum-more' }, `외 ${n - size}${unit}`)));
-  const task = (t, note) => h('li', {}, h('button', { title: `${t.name} · ${t.p.name}`, onclick: () => showTask(t, t.p, { link: true, onDone: load }) }, h('span', {}, t.name, h('small', {}, t.p.name)), h('em', {}, note)));
-  const note = { 지연: (t) => (t.overdue ? `${t.late}일 지남` : `시작 ${t.late}일 늦음`), '승인 대기': (t) => t.assignee || '미지정', '담당자 미지정': (t) => (t.start ? `${t.start.slice(5)} 시작` : '일정 없음') };
-  return h('div', { class: 'sum', role: 'group', 'aria-label': '확인할 것' },
-    box('마감 초과 예상', late.length, '개', 'bad', late.map((p) => h('li', {}, h('a', { href: `/projects/${p.id}`, title: p.name }, h('span', {}, p.name), h('em', {}, `${p.slip}일 초과`))))),
-    LISTS.map(([k, of, cls]) => { const list = open.filter(of).sort((a, b) => (k === '지연' ? b.late - a.late : (a.start ?? '9').localeCompare(b.start ?? '9'))); return box(k === '지연' ? '지연 작업' : k, list.length, '건', cls, list.map((t) => task(t, note[k](t))), () => openList(k, list)); }));
+  const cap = 3, first = 6, why = (t) => [t.state === '지연' && h('em', { class: 'bad' }, t.overdue ? `${t.late}일 지남` : `시작 ${t.late}일 늦음`), t.input === '승인 요청' && h('em', {}, '승인 대기'), !t.assignee && t.state !== '지연' && h('em', {}, t.start ? `${t.start.slice(5)} 시작` : '일정 없음')];
+  const rank = (t) => (t.state === '지연' ? 0 : t.input === '승인 요청' ? 1 : 2);
+  const groups = all.map((p) => ({ p, list: open.filter((t) => t.p.id === p.id && LISTS.some(([, of]) => of(t))).sort((a, b) => rank(a) - rank(b) || (rank(a) ? (a.start ?? '9').localeCompare(b.start ?? '9') : b.late - a.late)) }));
+  const busy = groups.filter(({ p, list }) => list.length || over(p)), calm = groups.filter((g) => !busy.includes(g) && g.p.status !== '완료');
+  const box = ({ p, list }) => h('article', { class: 'chk-box' },
+    h('header', {}, h('h3', {}, h('a', { href: `/projects/${p.id}` }, p.name)), over(p) && h('span', { class: 'bad' }, `마감 ${p.slip}일 초과 예상`)),
+    list.length ? h('ul', {}, list.slice(0, cap).map((t) => h('li', {}, h('button', { onclick: () => showTask(t, t.p, { link: true, onDone: load }) }, person(t.assignee), h('b', {}, t.name), h('span', {}, why(t)))))) : h('p', { class: 'muted' }, '확인할 작업 없음'),
+    list.length > cap && h('button', { class: 'chk-more', onclick: () => openList(p.name, list) }, `외 ${list.length - cap}건 더 보기`));
+  const late = all.filter(over).length, grid = h('div', { class: 'chk-grid' }, busy.slice(0, first).map(box));
+  const more = busy.length > first && h('button', { class: 'chk-more', onclick: () => { grid.append(...busy.slice(first).map(box)); more.remove(); } }, `외 프로젝트 ${busy.length - first}개 더 보기`);
+  return h('section', { class: 'card chk' }, h('header', {}, h('h2', {}, '확인할 작업'),
+    h('div', { class: 'chk-sum' }, late > 0 && h('span', { class: 'bad' }, '마감 초과 예상', h('b', {}, `${late}개`)), LISTS.map(([k, of, cls]) => { const list = open.filter(of); return h('button', { class: list.length ? cls : '', disabled: !list.length, onclick: () => openList(k, list) }, k, h('b', {}, `${list.length}건`)); }))),
+    busy.length > 0 && grid, more, calm.length > 0 && h('p', { class: 'chk-calm' }, h('b', {}, '확인할 작업 없음'), calm.map(({ p }) => h('a', { href: `/projects/${p.id}` }, p.name))));
 }
 
 /** 한 줄이 프로젝트 하나. 단계는 칸 네 개로, 칸이 찬 만큼 진행된 것이다. */
