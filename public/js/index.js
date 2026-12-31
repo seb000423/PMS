@@ -1,10 +1,11 @@
 import { h, $, api } from './common.js';
 intro();
-/** 로봇 팔을 받침부터 집게까지 선으로 그리고, 다 그려지면 완성된 그림과 입력 칸을 보여 준다. 모두 4초, 탭마다 한 번. */
+/** 들어올 때마다 로봇 팔을 받침부터 집게까지 선으로 그린다. 처음에는 다 그린 뒤 입력 칸을 열고(모두 4초), 같은 탭에서 다시 오면 입력 칸은 바로 연다. */
 async function intro() {
-  const to = (name) => { document.body.className = `landing ${name}`; };
   let seen = false; try { seen = Boolean(sessionStorage.intro); sessionStorage.intro = '1'; } catch { /* 저장을 막아 둔 브라우저 */ }
-  if (seen || matchMedia('(prefers-reduced-motion: reduce)').matches) return to('ready');
+  const to = (name) => { document.body.className = `landing ${name} ${seen ? 'open' : ''}`; };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return to('ready');
+  to('wait');
   const began = performance.now();
   try {
     const img = $('.arm img'), late = new Promise((_, no) => { setTimeout(no, 2500); });
