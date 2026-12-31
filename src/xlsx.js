@@ -6,14 +6,14 @@ const MAX_UNPACKED = 60 * 1024 * 1024;
 export class XlsxError extends Error {}
 
 const ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
-const decode = (s) =>
+export const decode = (s) =>
   s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (m, hex, dec, name) => {
     if (name) return ENTITIES[name] ?? m;
     const code = hex ? parseInt(hex, 16) : Number(dec);
     return code <= 0x10ffff ? String.fromCodePoint(code) : m;
   });
 
-const attrs = (s) => {
+export const attrs = (s) => {
   const out = {};
   for (const m of s.matchAll(/([\w:]+)="([^"]*)"/g)) out[m[1]] = decode(m[2]);
   return out;
@@ -112,6 +112,7 @@ export function readWorkbook(buffer) {
   }
   return {
     names: Object.keys(sheets),
+    path: (name) => sheets[name],
     sheet: (name) => (sheets[name] ? new Sheet(get(sheets[name]), strings, styles) : null),
   };
 }

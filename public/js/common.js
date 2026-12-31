@@ -29,6 +29,19 @@ export function tidy(p) {
   p.people = p.people?.map(bare); p.warnings = p.warnings.map(bare);
   return p;
 }
+/** 담당자 이름표. 같은 사람은 어느 화면에서나 같은 색이다. 색이 모자라면 회색을 쓴다. */
+const PEOPLE = ['#4f46a5', '#0f6b6b', '#a8326a', '#7a5214', '#2f5597', '#7b3a96', '#4b661c', '#a0431f'];
+let everyone = [];
+export const setEveryone = (list) => { everyone = (list ?? []).map(bare); };
+export function person(name) {
+  if (!name) return h('span', { class: 'person none' }, '미지정');
+  return h('span', { class: 'person', title: name, style: { '--p': PEOPLE[everyone.indexOf(name)] ?? '#5b5f6b' } }, name);
+}
+export function toast(text) {
+  document.querySelector('.toast')?.remove();
+  const el = h('div', { class: 'toast', role: 'status' }, text);
+  document.body.append(el); setTimeout(() => el.remove(), 4500);
+}
 export const $ = (s, root = document) => root.querySelector(s);
 
 export async function api(method, path, body, headers = {}) {

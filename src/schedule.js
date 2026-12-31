@@ -118,7 +118,8 @@ export function compute(model, todaySerial) {
     curve.push({ date: toIso(d), plan: planAt, actual: actualAt });
   }
 
-  const out = (t) => ({ ...t, planStart: toIso(t.planStart), planEnd: toIso(t.planEnd), start: toIso(t.start), end: toIso(t.end), expected: toIso(t.expected) });
+  const typed = (t) => { const x = model.rows[t.id]; return { autoStart: x.autoStart, duration: x.duration, actual: x.actual }; };
+  const out = (t) => ({ ...t, ...typed(t), planStart: toIso(t.planStart), planEnd: toIso(t.planEnd), start: toIso(t.start), end: toIso(t.end), expected: toIso(t.expected) });
   return {
     name: model.name, today: toIso(now), fixedDate: model.baseDate !== null,
     start: toIso(model.start), deadline: toIso(model.deadline), expectedEnd: toIso(lastEnd),
@@ -126,9 +127,10 @@ export function compute(model, todaySerial) {
     awaiting: tasks.filter((t) => t.state !== '완료' && t.input === '승인 요청').length,
     people: [...new Set([...model.people, ...tasks.map((t) => t.assignee).filter(Boolean)])],
     phases: phases.map((p) => ({
-      id: p.id, no: p.no, name: p.name, ...roll(p.tasks),
-      groups: p.groups.map((g) => ({ id: g.id, name: g.name, ...roll(g.tasks) })),
+      id: p.id, row: model.rows[p.id].level === 1 ? model.rows[p.id].row : null, no: p.no, name: p.name, ...roll(p.tasks),
+      groups: p.groups.map((g) => ({ id: g.id, row: model.rows[g.id].row, name: g.name, ...roll(g.tasks) })),
     })),
+    statuses: model.statuses.map(([n]) => ({ name: n, basic: basic.has(n) })),
     holidays: model.holidays.map((d) => ({ date: toIso(d), name: model.holidayNames?.[d] || '휴일' })),
     curve, tasks: tasks.map(out), columns: model.columns ?? [], warnings: model.warnings,
   };
@@ -149,11 +151,21 @@ export function diff(before, after) {
     }
     return map;
   };
+  // 줄 수와 단계 구조가 그대로이고 이름만 새것이면 삭제와 추가가 아니라 이름 변경으로 본다.
+  const renamed = [];
+  if (before.rows.length === after.rows.length && before.rows.every((r, i) => r.level === after.rows[i].level)) {
+    const old = new Set(before.rows.map((r) => r.name)), fresh = new Set(after.rows.map((r) => r.name));
+    const moved = before.rows.map((r, i) => [r, after.rows[i]]).filter(([x, y]) => x.name !== y.name);
+    if (moved.length && moved.every(([x, y]) => !fresh.has(x.name) && !old.has(y.name))) {
+      for (const [x, y] of moved) renamed.push({ key: x.name, fields: [{ label: { 1: '단계 이름', 2: '기능 그룹 이름' }[x.level] ?? '작업 이름', from: x.name, to: y.name }] });
+      before = { ...before, rows: before.rows.map((r, i) => ({ ...r, name: after.rows[i].name })) };
+    }
+  }
   const a = index(before), b = index(after);
   const project = [];
   for (const [k, label] of [['name', '프로젝트명'], ['start', '시작일'], ['deadline', '마감일']])
     if (before[k] !== after[k]) project.push({ label, from: k === 'name' ? before[k] : toIso(before[k]), to: k === 'name' ? after[k] : toIso(after[k]) });
-  const changed = [];
+  const changed = renamed;
   for (const [key, r] of b) {
     const o = a.get(key);
     if (!o) continue;

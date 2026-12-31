@@ -1,11 +1,12 @@
-import { h, api, shell, failed, pct, tag, num, dday, tidy, scrollList } from './common.js';
+import { h, api, shell, failed, pct, tag, num, dday, tidy, scrollList, setEveryone, person } from './common.js';
 import { openUpload } from './upload.js';
 
 const { main } = await shell({ current: 'dashboard' });
 const ORDER = ['지연', '주의', '정상', '시작 전', '완료'];
 let filter = null, query = '';
 try {
-  const { projects } = await api('GET', '/api/projects');
+  const { projects, everyone } = await api('GET', '/api/projects');
+  setEveryone(everyone);
   projects.forEach(tidy);
   projects.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.daysLeft - b.daysLeft);
   render(projects);
@@ -68,7 +69,7 @@ function projectCard(p) {
 function attention(all) {
   const tasks = all.flatMap((p) => p.tasks.map((t) => ({ ...t, p, left: num(t.end) - num(p.today) })));
   const box = (title, list, side, none) => h('section', { class: 'card taskbox' }, h('header', {}, h('h2', {}, title), h('span', { class: 'muted' }, `${list.length}건`)),
-    list.length ? scrollList('ul', { class: 'list', tabindex: list.length > 5 ? 0 : null, 'aria-label': title }, list.map((t) => h('li', {}, h('div', { class: 'r' }, h('a', { href: `/projects/${t.p.id}#schedule` }, t.name), h('span', {}, side(t))), h('div', { class: 'muted small' }, [t.p.name, t.phase, t.assignee].filter(Boolean).join(' · '))))) : h('p', { class: 'empty' }, none));
+    list.length ? scrollList('ul', { class: 'list', tabindex: list.length > 5 ? 0 : null, 'aria-label': title }, list.map((t) => h('li', {}, h('div', { class: 'r' }, h('a', { href: `/projects/${t.p.id}#schedule` }, t.name), h('span', {}, side(t))), h('div', { class: 'muted small meta' }, person(t.assignee), h('span', { class: 'one' }, [t.p.name, t.phase].filter(Boolean).join(' · ')))))) : h('p', { class: 'empty' }, none));
   return h('div', { class: 'three' },
     box('지연 작업', tasks.filter((t) => t.state === '지연').sort((a, b) => b.overdue - a.overdue || b.late - a.late), (t) => badge(t.overdue ? `${t.late}일 지남` : '시작 지연'), '지연 작업 없음'),
     box('승인 대기', tasks.filter((t) => t.input === '승인 요청' && t.state !== '완료').sort((a, b) => a.left - b.left), (t) => due(t.left), '승인 대기 없음'),

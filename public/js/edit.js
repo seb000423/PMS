@@ -1,0 +1,147 @@
+// 웹 편집 창. 바뀐 값만 서버로 보내고, 서버가 그 값을 엑셀 파일에 써 넣는다.
+import { h, api, dialog, num, toast, bare } from './common.js';
+
+const iso = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
+/** 주말과 설정 시트의 휴일을 빼고 센다. 서버의 계산과 같다. */
+function work(p) {
+  const off = new Set(p.holidays.map((x) => num(x.date)));
+  const on = (d) => { const w = (d + 4) % 7; return w !== 0 && w !== 6 && !off.has(d); };
+  return {
+    end: (from, days) => { let d = from; for (let left = days - 1; left > 0;) { d++; if (on(d)) left--; } return d; },
+    count: (from, to) => { let n = on(from) ? 0 : 1; for (let d = from; d <= to; d++) if (on(d)) n++; return Math.max(1, n); },
+  };
+}
+const label = (text, el) => h('label', {}, text, el);
+const input = (value, props = {}) => { const el = h('input', props); el.value = value ?? ''; return el; };
+const options = (list, now) => list.map(([v, text]) => h('option', { value: v, selected: v === now }, text));
+
+async function save(p, edits, onDone) {
+  const r = await api('PATCH', `/api/projects/${p.id}`, { version: p.version, edits });
+  await onDone();
+  const end = r.changed && r.before.expectedEnd !== r.after.expectedEnd;
+  toast(!r.changed ? '바뀐 내용이 없습니다.' : end ? `저장했습니다. 완료 예정일이 ${r.before.expectedEnd ?? '없음'}에서 ${r.after.expectedEnd ?? '없음'}(으)로 바뀌었습니다.` : '저장했습니다.');
+}
+/** 창 안의 폼과 저장 버튼 */
+function shellForm(title, build) {
+  dialog(title, (box, close) => {
+    const err = h('p', { class: 'error', role: 'alert', hidden: true }), ok = h('button', { class: 'btn primary' }, '저장');
+    const run = async (fn) => { ok.disabled = true; err.hidden = true; try { await fn(); close(); } catch (e) { err.textContent = e.message; err.hidden = false; ok.disabled = false; } };
+    const { body, submit, left } = build({ run, close });
+    box.append(h('h2', {}, title), h('form', { onsubmit: (e) => { e.preventDefault(); run(submit); } }, body, err,
+      h('footer', {}, left, h('button', { class: 'btn', type: 'button', onclick: close }, '취소'), ok)));
+  });
+}
+export function confirm(title, text, action, run) {
+  dialog(title, (box, close) => {
+    const err = h('p', { class: 'error', role: 'alert' });
+    const ok = h('button', { class: 'btn danger', onclick: async () => { ok.disabled = true; try { await run(); close(); } catch (e) { err.textContent = e.message; ok.disabled = false; } } }, action);
+    box.append(h('h2', {}, title), h('p', {}, text), err, h('footer', {}, h('button', { class: 'btn', onclick: close }, '취소'), ok));
+  });
+}
+
+/** 작업 하나의 입력 칸. t가 없으면 새 작업 */
+function taskFields(p, t) {
+  const cal = work(p), names = [...new Set([...p.people])];
+  const f = {
+    name: input(t?.name, { required: true, maxlength: 200 }),
+    assignee: input(t?.assignee, { maxlength: 40, list: 'people-list', placeholder: '이름을 고르거나 새로 적기', autocomplete: 'off' }),
+    status: h('select', {}), duration: input(t ? t.duration : 1, { type: 'number', min: 1, max: 999, required: true }),
+    start: input(t?.start, { type: 'date' }), end: input(t?.end, { type: 'date' }),
+    actual: input(t?.actual, { type: 'number', min: 1, max: 999 }), criteria: h('textarea', { maxlength: 500, rows: 2 }), output: input(t?.output, { maxlength: 100 }),
+  };
+  f.criteria.value = t?.criteria ?? '';
+  const auto = h('input', { type: 'radio', name: 'mode', checked: !t || t.autoStart }), fixed = h('input', { type: 'radio', name: 'mode', checked: Boolean(t && !t.autoStart) });
+  const status = () => {
+    const now = f.status.value || t?.input || p.statuses[0].name, ok = p.statuses.filter((s) => s.basic || f.criteria.value.includes('승인'));
+    f.status.replaceChildren(...options(ok.map((s) => [s.name, s.name]), now));
+    if (!ok.some((s) => s.name === now)) f.status.value = t && ok.some((s) => s.name === t.input) ? t.input : ok[0].name;
+  };
+  const mode = () => { f.start.disabled = auto.checked; f.start.required = fixed.checked; if (auto.checked) f.start.value = t?.autoStart ? t.start ?? '' : ''; f.end.disabled = !f.start.value; ends(); };
+  const ends = () => { f.end.disabled = !f.start.value; f.end.min = f.start.value; f.end.value = f.start.value && f.duration.value > 0 ? iso(cal.end(num(f.start.value), Number(f.duration.value))) : ''; };
+  f.criteria.addEventListener('input', status); auto.addEventListener('change', mode); fixed.addEventListener('change', mode);
+  f.start.addEventListener('change', ends); f.duration.addEventListener('input', ends);
+  f.end.addEventListener('change', () => { if (f.end.value && f.start.value && f.end.value >= f.start.value) f.duration.value = cal.count(num(f.start.value), num(f.end.value)); else ends(); });
+  status(); if (t?.start && t.end) { f.end.min = t.start; f.start.disabled = auto.checked; } else mode();
+  const extra = p.columns.map((c) => [c, input(t?.extra[c], { maxlength: 500 })]);
+  const first = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value])), firstAuto = auto.checked;
+  return {
+    first: f.name,
+    body: [
+      h('div', { class: 'pair' }, label('담당', f.assignee), label('상태', f.status)), h('datalist', { id: 'people-list' }, names.map((n) => h('option', { value: n }))),
+      label('작업 내용', f.name),
+      h('fieldset', {}, h('legend', {}, '일정'), h('div', { class: 'radios' }, h('label', {}, auto, '앞 작업이 끝나면 자동으로 시작'), h('label', {}, fixed, '시작일 직접 지정')),
+        h('div', { class: 'triple' }, label('시작일', f.start), label('작업기간 (일)', f.duration), label('종료일', f.end))),
+      h('div', { class: 'pair' }, label('실제 걸린 기간 (일)', f.actual), label('산출물', f.output)), label('완료 기준', f.criteria), extra.map(([c, el]) => label(c, el))],
+    /** 바뀐 값만 */
+    values() {
+      const v = {}, all = !t;
+      for (const k of ['name', 'assignee', 'status', 'criteria', 'output']) if (all || f[k].value !== first[k]) v[k] = f[k].value;
+      if (all || f.duration.value !== first.duration || (t.end && f.end.value !== first.end && f.start.value === first.start)) v.duration = Number(f.duration.value);
+      if (all || f.actual.value !== first.actual) v.actual = f.actual.value ? Number(f.actual.value) : null;
+      if (all || auto.checked !== firstAuto || (fixed.checked && f.start.value !== first.start)) v.start = auto.checked ? null : f.start.value;
+      const more = Object.fromEntries(extra.filter(([c, el]) => el.value !== (t?.extra[c] ?? '')).map(([c, el]) => [c, el.value]));
+      if (Object.keys(more).length) v.extra = more;
+      return v;
+    },
+  };
+}
+
+export function editTask({ p, t, onDone }) {
+  shellForm('작업 편집', () => {
+    const form = taskFields(p, t);
+    return {
+      body: [h('p', { class: 'muted small' }, [p.name, t.phase, t.group].filter(Boolean).join(' · ')), form.body],
+      submit: () => { const v = form.values(); return Object.keys(v).length ? save(p, { tasks: [{ row: t.row, ...v }] }, onDone) : toast('바뀐 내용이 없습니다.'); },
+      left: h('button', { class: 'btn danger', type: 'button', onclick: (e) => { e.target.closest('dialog').close(); confirm('작업 삭제', `"${t.name}" 작업을 삭제합니다. 업데이트 이력에서 이전 엑셀은 계속 받을 수 있습니다.`, '삭제', () => save(p, { remove: [t.row] }, onDone)); } }, '삭제'),
+    };
+  });
+}
+
+export function addTask({ p, all, onDone }) {
+  shellForm('작업 추가', () => {
+    let now = p ?? all[0], form, where, fresh, freshGroup;
+    const area = h('div', { class: 'stack' });
+    const draw = () => {
+      form = taskFields(now);
+      where = h('select', {}, now.phases.filter((f) => f.row).flatMap((f) => [h('option', { value: `${f.row}` }, f.name), ...f.groups.map((g) => h('option', { value: `${f.row}/${g.row}` }, `${f.name} > ${g.name}`)), h('option', { value: `${f.row}/new` }, `${f.name} > 새 기능 그룹`)]), h('option', { value: 'new' }, '새 단계 만들기'));
+      fresh = input('', { maxlength: 100 }); const named = h('label', { hidden: true }, h('span', {}, '이름'), fresh);
+      where.addEventListener('change', () => { const on = where.value.endsWith('new'); named.hidden = !on; fresh.required = on; named.firstChild.textContent = where.value === 'new' ? '새 단계 이름' : '새 기능 그룹 이름'; if (on) fresh.focus(); });
+      const pick = !p && all.length > 1 && h('select', { onchange: (e) => { now = all.find((x) => String(x.id) === e.target.value); draw(); } }, options(all.map((x) => [String(x.id), x.name]), String(now.id)));
+      area.replaceChildren(...[pick && label('프로젝트', pick), h('div', { class: 'stack' }, label('위치', where), named), ...form.body.flat()].filter(Boolean));
+    };
+    draw();
+    return { body: area, submit: () => {
+      const [phase, group] = where.value.split('/'), v = form.values();
+      if (phase === 'new') Object.assign(v, { phase: null, newPhase: fresh.value }); else { v.phase = Number(phase); if (group === 'new') v.newGroup = fresh.value; else if (group) v.group = Number(group); }
+      return save(now, { add: [v] }, onDone);
+    } };
+  });
+}
+
+/** 프로젝트 이름과 날짜, 단계와 기능 그룹의 이름을 고친다. */
+export function editProject({ p, onDone }) {
+  shellForm('프로젝트 편집', () => {
+    const name = input(bare(p.name), { required: true, maxlength: 100 }), start = input(p.start, { type: 'date', required: true }), deadline = input(p.deadline, { type: 'date', required: true });
+    const parts = p.phases.filter((f) => f.row).flatMap((f) => [{ ...f, top: true }, ...f.groups.map((g) => ({ ...g, of: f.row }))]).map((x) => ({ ...x, el: input(x.name, { required: true, maxlength: 100, 'aria-label': `${x.top ? '단계' : '기능 그룹'} 이름` }), gone: false }));
+    const lines = parts.map((x) => {
+      const line = h('div', { class: x.top ? '' : 'in' }, x.el, h('span', { class: 'muted small count' }, `${x.total}건`));
+      const mark = (y, on) => { y.gone = on; y.el.disabled = on; y.line.classList.toggle('gone', on); y.button.textContent = on ? '되돌리기' : '삭제'; };
+      x.button = h('button', { class: 'btn', type: 'button', onclick: () => { const on = !x.gone; mark(x, on); if (x.top) parts.filter((y) => y.of === x.row).forEach((y) => mark(y, on)); } }, '삭제');
+      line.append(x.button); x.line = line; return line;
+    });
+    return {
+      body: [label('프로젝트명', name), h('div', { class: 'pair' }, label('시작일', start), label('마감일', deadline)),
+        h('fieldset', {}, h('legend', {}, '단계와 기능 그룹'), h('div', { class: 'parts' }, lines)), h('p', { class: 'muted small' }, '단계나 기능 그룹을 삭제하면 그 안의 작업도 함께 삭제됩니다.')],
+      submit: () => {
+        const project = {}, edits = {};
+        if (name.value !== bare(p.name)) project.name = name.value;
+        if (start.value !== p.start) project.start = start.value;
+        if (deadline.value !== p.deadline) project.deadline = deadline.value;
+        if (Object.keys(project).length) edits.project = project;
+        const names = parts.filter((x) => !x.gone && x.el.value !== x.name).map((x) => ({ row: x.row, name: x.el.value })), remove = parts.filter((x) => x.gone).map((x) => x.row);
+        if (names.length) edits.names = names; if (remove.length) edits.remove = remove;
+        return Object.keys(edits).length ? save(p, edits, onDone) : toast('바뀐 내용이 없습니다.');
+      },
+    };
+  });
+}

@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { make } from './make.js';
 import { parseGantt } from '../src/gantt.js';
+import { strFromU8, unzipSync } from 'fflate';
+import { editGantt } from '../src/edit.js';
 import { compute, diff } from '../src/schedule.js';
 import { parseDate } from '../src/dates.js';
 import { createApp } from '../src/app.js';
@@ -77,8 +79,40 @@ test('잘못된 파일은 이유를 알려준다', () => {
 });
 test('바뀐 작업만 골라낸다', () => {
   const d = diff(parseGantt(make(head)), parseGantt(make({ ...head, G15: '완료', C16: '새 이름' })));
-  assert.deepEqual(d.changed, [{ key: '기획 > PRD 작성', fields: [{ label: '상태', from: '예정', to: '완료' }] }]);
-  assert.deepEqual([d.added, d.removed], [['기획 > 새 이름'], ['기획 > SRS 작성']]);
+  // 구조가 그대로이고 이름만 새것이면 삭제와 추가가 아니라 이름 변경으로 본다.
+  assert.deepEqual(d.changed, [{ key: 'SRS 작성', fields: [{ label: '작업 이름', from: 'SRS 작성', to: '새 이름' }] }, { key: '기획 > PRD 작성', fields: [{ label: '상태', from: '예정', to: '완료' }] }]);
+  assert.deepEqual([d.added, d.removed], [[], []]);
+});
+
+const edit = (edits, cells = {}, file = make({ ...head, ...cells })) => { const out = editGantt(file, edits); return { file: out, model: parseGantt(out), p: compute(parseGantt(out), parseDate('2027-01-04')), xml: strFromU8(unzipSync(new Uint8Array(out))['xl/worksheets/sheet2.xml']) }; };
+
+test('웹에서 고친 값이 엑셀에 들어가고 다시 읽힌다', () => {
+  const { p, model } = edit({ project: { name: 'A & <B>', deadline: '2027-05-14' }, tasks: [{ row: 15, name: '요구 사항', assignee: '홍길동', status: '완료', actual: 3 }, { row: 16, start: '2027-01-20', duration: 2 }] });
+  assert.deepEqual([p.name, p.deadline], ['A & <B>', '2027-05-14']);
+  const [a, b] = p.tasks;
+  assert.deepEqual([a.name, a.assignee, a.state, a.actual], ['요구 사항', '홍길동', '완료', 3]);
+  assert.deepEqual([b.autoStart, b.start, b.end], [false, '2027-01-20', '2027-01-21']);
+  assert.ok(model.people.includes('홍길동'), '새 담당자는 설정 시트 목록에도 들어간다');
+});
+
+test('시작일을 직접 정했다가 자동으로 되돌리면 처음과 같다', () => {
+  const first = edit({ tasks: [{ row: 16, start: '2027-01-20' }] }), back = edit({ tasks: [{ row: 16, start: null }] }, {}, first.file);
+  assert.deepEqual(back.model, parseGantt(make(head)));
+});
+
+test('작업, 기능 그룹, 단계를 넣고 빼도 수식이 깨지지 않는다', () => {
+  const { p, xml } = edit({ add: [{ phase: 14, name: '추가 작업', duration: 3 }, { phase: 20, group: 22, name: '그룹 작업', duration: 2 }, { phase: null, newPhase: '교육', name: '교육 자료', duration: 1 }, { phase: 20, newGroup: '결제', name: '결제 연동', duration: 4 }], remove: [16, 18] });
+  assert.equal(p.tasks.length, 21 + 4 - 2);
+  assert.deepEqual(p.tasks.filter((t) => ['추가 작업', '그룹 작업', '교육 자료', '결제 연동'].includes(t.name)).map((t) => [t.phase, t.group, t.days]), [['기획', null, 3], ['구현', '[기능 그룹 1]', 2], ['구현', '결제', 4], ['교육', null, 1]]);
+  assert.ok(!xml.includes('#REF!')); assert.deepEqual(p.warnings, []);
+  assert.ok(xml.includes('$CC$14:$CC$47'), '합계 범위가 늘어난 행까지 덮는다');
+  const cut = edit({ remove: [14] });
+  assert.deepEqual([cut.p.phases[0].name, cut.p.tasks.length], ['설계', 19]); assert.ok(!cut.xml.includes('#REF!'));
+});
+
+test('잘못된 편집은 이유를 알려준다', () => {
+  for (const [e, why] of [[{ tasks: [{ row: 15, name: ' ' }] }, /작업 내용/], [{ tasks: [{ row: 15, duration: 0 }] }, /작업기간/], [{ tasks: [{ row: 14, name: 'x' }] }, /새로고침/], [{ tasks: [{ row: 18, status: '승인 요청' }] }, /승인/], [{ project: { deadline: '2020-01-01' } }, /마감일/], [{ remove: [14, 17, 20, 38, 41] }, /하나는/]])
+    assert.throws(() => edit(e), why);
 });
 
 test('로그인, 등록, 업데이트, 권한', async (t) => {
@@ -120,6 +154,24 @@ test('로그인, 등록, 업데이트, 권한', async (t) => {
   assert.equal(p.counts['완료'], 1); assert.equal(p.uploads.length, 2); assert.equal(p.uploads[0].user, '담당자 2');
   assert.deepEqual((await call(member, 'GET', `${path}/file`)).data, next);
   assert.deepEqual((await call(member, 'GET', `${path}/file?upload=${p.uploads[1].id}`)).data, file);
+
+  // 웹 편집: 엑셀에 반영되고, 이어서 고친 것은 이력 한 줄로 모이고, 늦은 저장은 막는다.
+  const save = (version, edits) => call(member, 'PATCH', path, { version, edits });
+  const one = await save(p.version, { tasks: [{ row: 16, status: '완료' }] });
+  assert.equal(one.status, 200); assert.equal(one.data.changed, true);
+  assert.equal((await save(p.version, { tasks: [{ row: 16, status: '예정' }] })).status, 409);
+  const mid = (await call(member, 'GET', path)).data;
+  assert.equal((await save(mid.version, { tasks: [{ row: 18, assignee: '담당자 1' }] })).status, 200);
+  const after = (await call(member, 'GET', path)).data;
+  assert.equal(after.counts['완료'], 2); assert.equal(after.uploads.length, 3);
+  assert.deepEqual([after.uploads[0].web, after.uploads[0].changes.changed.length, after.uploads[1].web], [true, 2, false]);
+  const got = parseGantt((await call(member, 'GET', `${path}/file`)).data);
+  assert.deepEqual([got.rows[2].status, got.rows[4].assignee], ['완료', '담당자 1']);
+  assert.equal((await save(after.version, { tasks: [{ row: 16, status: '없는 상태' }] })).status, 422);
+  assert.equal((await call(null, 'PATCH', path, { version: after.version, edits: {} })).status, 401);
+  const made = await call(member, 'POST', '/api/projects/new', { name: '웹 프로젝트', start: '2027-02-01', deadline: '2027-06-30' });
+  assert.equal(made.status, 201); assert.equal((await call(member, 'GET', `/api/projects/${made.data.id}`)).data.name, '웹 프로젝트');
+
   assert.equal((await call(member, 'DELETE', path)).status, 403);
   assert.equal((await call(admin, 'DELETE', path)).status, 200);
   assert.equal((await call(member, 'GET', path)).status, 404);
