@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>프로젝트 관리 시스템</title>
+  <style>
+    @font-face {
+      font-family: Pretendard;
+      src: url("./PretendardVariable.woff2") format("woff2");
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: block;
+    }
+    :root {
+      --brand: #006282;
+      font-family: Pretendard, sans-serif;
+      color: #171a1c;
+      background: white;
+      -webkit-font-smoothing: antialiased;
+    }
+    * { box-sizing: border-box; }
+    body, h1 { margin: 0; }
+    main {
+      isolation: isolate;
+      position: relative;
+      display: flex;
+      align-items: center;
+      min-height: max(100svh, 600px);
+      padding: 64px 0 64px 10vw;
+      overflow: hidden;
+    }
+    .arm {
+      position: absolute;
+      z-index: -1;
+      width: min(62.5vw, 100vh);
+      bottom: 0;
+      right: 0;
+      pointer-events: none;
+      user-select: none;
+    }
+    .login { width: min(368px, 33vw); }
+    .wordmark { display: block; width: 226px; height: auto; }
+    h1 {
+      margin: 40px 0 38px -1px;
+      font-size: 34px;
+      line-height: 44px;
+      font-weight: 660;
+      letter-spacing: -.016em;
+      word-break: keep-all;
+    }
+    .field + .field { margin-top: 24px; }
+    label {
+      display: block;
+      color: #2a3033;
+      font-size: 16px;
+      line-height: 22px;
+      font-weight: 540;
+      letter-spacing: -.005em;
+      margin-bottom: 9px;
+    }
+    input, button {
+      appearance: none;
+      display: block;
+      font-family: inherit;
+      font-size: 17px;
+      border-radius: 6px;
+      width: 100%;
+      padding: 0;
+    }
+    input {
+      border: 1px solid #b0b8bd;
+      height: 54px;
+      background: white;
+      color: inherit;
+      padding: 0 16px;
+      caret-color: var(--brand);
+    }
+    input:focus {
+      border-color: var(--brand);
+      outline: 1px solid var(--brand);
+    }
+    .secret { position: relative; }
+    #password { padding-right: 52px; }
+    #password::-ms-reveal { display: none; }
+    button { cursor: pointer; border: 0; }
+    .reveal {
+      position: absolute;
+      inset: 5px 6px 5px auto;
+      display: grid;
+      place-items: center;
+      width: 44px;
+      color: #798187;
+      background: none;
+    }
+    .reveal:hover, .reveal[aria-pressed=true] { color: var(--brand); }
+    .reveal[aria-pressed=false] .slash { display: none; }
+    .submit {
+      margin-top: 32px;
+      background: var(--brand);
+      color: white;
+      height: 56px;
+      font-weight: 620;
+      letter-spacing: 0;
+    }
+    .submit:hover { filter: brightness(.94); }
+    .submit:active { filter: brightness(.88); }
+    button:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
+    @media (max-width: 1050px) {
+      main { padding-left: 7vw; }
+      h1 { font-size: clamp(26px, 3.3vw, 35px); }
+      .login { width: 36vw; }
+    }
+    @media (max-width: 760px) {
+      main { padding: 40px 7vw; justify-content: center; min-height: 100svh; }
+      .login { width: min(100%, 370px); }
+      .wordmark { width: min(70%, 244px); }
+      h1 { font-size: clamp(24px, 7.3vw, 32px); margin: 38px 0 28px -1px; }
+      .arm { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <img class="arm" src="./manipulator.png" alt="" draggable="false">
+    <section class="login" aria-labelledby="heading">
+      <img class="wordmark" src="./logo.png" width="252" height="26" alt="ONE AUTOMATION">
+      <h1 id="heading">프로젝트 관리 시스템</h1>
+      <form method="post">
+        <div class="field">
+          <label for="username">아이디</label>
+          <input id="username" name="username" autocomplete="username" required>
+        </div>
+        <div class="field">
+          <label for="password">비밀번호</label>
+          <div class="secret">
+            <input type="password" id="password" name="password" autocomplete="current-password" required>
+            <button class="reveal" type="button" aria-pressed="false" aria-label="비밀번호" aria-controls="password">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M1.6 12C4.4 7.7 8 5.5 12 5.5s7.6 2.2 10.4 6.5C19.6 16.3 16 18.5 12 18.5S4.4 16.3 1.6 12Z"/>
+                <circle cx="12" cy="12" r="3"/>
+                <path class="slash" d="M4 4l16 16"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <button class="submit" type="submit">로그인</button>
+      </form>
+    </section>
+  </main>
+  <script>
+    const secret = document.getElementById('password');
+    const toggle = document.querySelector('.reveal');
+    toggle.addEventListener('click', () => {
+      const show = secret.type === 'password';
+      secret.type = show ? 'text' : 'password';
+      toggle.setAttribute('aria-pressed', String(show));
+    });
+    document.querySelector('form').addEventListener('submit', event => event.preventDefault());
+  </script>
+</body>
+</html>
