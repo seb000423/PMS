@@ -37,10 +37,17 @@ export function person(name) {
   if (!name) return h('span', { class: 'person none' }, '미지정');
   return h('span', { class: 'person', title: name, style: { '--p': PEOPLE[everyone.indexOf(name)] ?? '#5b5f6b' } }, name);
 }
-export function toast(text) {
+export function toast(text, action, run) {
   document.querySelector('.toast')?.remove();
-  const el = h('div', { class: 'toast', role: 'status' }, text);
-  document.body.append(el); setTimeout(() => el.remove(), 4500);
+  const el = h('div', { class: 'toast', role: 'status' }, text, action && h('button', { onclick: () => { el.remove(); run(); } }, action));
+  document.body.append(el); setTimeout(() => el.remove(), action ? 9000 : 4500);
+}
+/** 좁은 화면에서는 표의 한 줄이 카드 하나가 된다. 칸마다 제목을 붙여 둔다. */
+export function cards(table) {
+  const names = [...table.tHead.rows[0].cells].map((c) => c.textContent);
+  table.classList.add('cards');
+  for (const tr of table.tBodies[0].rows) if (tr.cells.length === names.length) [...tr.cells].forEach((c, i) => { c.dataset.label = names[i]; });
+  return table;
 }
 export const $ = (s, root = document) => root.querySelector(s);
 
@@ -60,14 +67,19 @@ export async function api(method, path, body, headers = {}) {
 }
 
 export const pct = (n) => `${n > 0.99 && n < 1 ? 99 : n > 0 && n < 0.01 ? 1 : Math.round(n * 100)}%`;
-export const when = (ms) => new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }).format(ms);
+export const when = (ms) => new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short' }).format(ms);
 export const num = (iso) => Date.parse(iso) / 864e5;
-export const dday = (n) => (n > 0 ? `D-${n}` : n === 0 ? 'D-DAY' : `${-n}일 지남`);
+export const dday = (n) => (!Number.isFinite(n) ? '일정 없음' : n > 0 ? `D-${n}` : n === 0 ? 'D-DAY' : `${-n}일 지남`);
 const TAG = { 완료: 'done', '진행 중': 'run', 정상: 'run', 지연: 'late', 반려: 'late', '입력 확인': 'late', 주의: 'warn', '승인 요청': 'warn' };
 export const tag = (s) => h('span', { class: `tag ${TAG[s] ?? ''}` }, s);
 export const barClass = (s) => ({ 완료: 'done', '진행 중': 'run', 지연: 'late' }[s] ?? 'todo');
 /** 진행 중인 작업은 엑셀에서 고른 말(승인 요청, 반려)을 그대로 보여준다. */
 export const label = (t) => (t.state === '진행 중' && t.input ? t.input : t.state);
+/** 일정 상태와 승인 상태를 함께 보여준다. 늦어진 승인 요청은 배지가 두 개다. */
+const asked = (t) => t.state !== '완료' && ['승인 요청', '반려'].includes(t.input);
+export const tags = (t) => h('span', { class: 'tags' }, (asked(t) && t.state !== '진행 중' ? [t.state, t.input] : [label(t)]).map(tag));
+/** 상태 조건. 승인 요청과 반려는 늦었거나 일정이 없어도 찾는다. */
+export const inState = (t, s) => !s || t.state === s || (['승인 요청', '반려'].includes(s) && asked(t) && t.input === s);
 export const meter = (v, plan) => h('span', { class: 'meter' }, h('i', { style: { width: `${v * 100}%` } }), plan !== undefined && h('b', { style: { left: `calc(${plan * 100}% - 1px)` } }));
 
 /** 달력 눈금. from~to는 1970년부터의 일수 */
@@ -92,18 +104,19 @@ export async function shell({ current, project, views, view }) {
   if (!user) { location.replace(`/?next=${encodeURIComponent(location.pathname)}`); return new Promise(() => {}); }
   const link = (href, text, on) => h('a', { href, 'aria-current': on ? 'page' : null }, text);
   const main = h('main', { class: 'main' });
+  const side = h('aside', { class: 'side' }), toggle = h('button', { class: 'btn menu', 'aria-expanded': 'false', onclick: () => { const on = side.classList.toggle('open'); toggle.setAttribute('aria-expanded', String(on)); } }, '메뉴');
+  addEventListener('hashchange', () => { side.classList.remove('open'); toggle.setAttribute('aria-expanded', 'false'); });
   const nav = h('nav', { 'aria-label': '프로젝트 메뉴' });
   const group = h('p', { class: 'group one' }, '프로젝트');
-  document.body.replaceChildren(h('div', { class: 'shell' },
-    h('aside', { class: 'side' },
-      h('a', { class: 'logo', href: '/dashboard' }, h('img', { src: '/assets/logo.png', alt: 'ONE AUTOMATION', width: 630, height: 65 })),
+  side.append(...[
+      h('a', { class: 'logo', href: '/dashboard' }, h('img', { src: '/assets/logo.png', alt: 'ONE AUTOMATION', width: 630, height: 65 })), toggle,
       h('nav', { 'aria-label': '주 메뉴' }, link('/dashboard', '전체 현황', current === 'dashboard'), link('/calendar', '전체 일정 (캘린더)', current === 'calendar'), user.role === 'admin' && link('/accounts', '계정 관리', current === 'accounts')),
       project && group, project && nav,
       h('div', { class: 'foot' },
         h('div', { class: 'who' }, user.name),
         h('button', { class: 'btn text', onclick: changePassword }, '내 비밀번호 바꾸기'),
-        h('button', { class: 'btn text', onclick: async () => { await api('POST', '/api/logout'); location.href = '/'; } }, '로그아웃')))
-    , main));
+        h('button', { class: 'btn text', onclick: async () => { await api('POST', '/api/logout'); location.href = '/'; } }, '로그아웃'))].filter(Boolean));
+  document.body.replaceChildren(h('div', { class: 'shell' }, side, main));
   return { user, main, setNav: (items, now, name) => { group.textContent = name; group.title = name; nav.replaceChildren(...items.map(([id, text]) => link(`#${id}`, text, id === now))); } };
 }
 

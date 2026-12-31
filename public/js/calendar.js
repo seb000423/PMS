@@ -1,4 +1,4 @@
-import { h, dialog, pct, tag, label, barClass, meter, num, dday, person } from './common.js';
+import { h, dialog, pct, tag, tags, label, barClass, meter, num, dday, person } from './common.js';
 import { editTask } from './edit.js';
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'], LANES = 5;
@@ -9,18 +9,27 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
   const day = (d) => new Date(d * 864e5).getUTCDate(), dow = (d) => (d + 4) % 7;
   const text = (d) => `${key(d) % 12 + 1}월 ${day(d)}일 (${WEEK[dow(d)]})`;
   state.month ??= key(Math.max(start, Math.min(today, end)));
-  const title = h('h2', { 'aria-live': 'polite' }), body = h('div', { class: 'cal' }), none = h('div', { class: 'cal-none' });
+  const title = h('h2', { 'aria-live': 'polite' }), body = h('div', { class: 'cal' }), none = h('div', { class: 'cal-none' }), panel = h('div', { class: 'day-panel' });
   const move = (n) => { state.month = n; draw(); };
   function draw() {
     const m = state.month, first = Date.UTC(Math.floor(m / 12), m % 12, 1) / 864e5, last = Date.UTC(Math.floor(m / 12), m % 12 + 1, 1) / 864e5 - 1;
     const on = tasks(), dated = on.filter((t) => t.start && t.end).map((t) => ({ t, a: num(t.start), b: num(t.end) })).sort((x, y) => x.a - y.a || y.b - x.b);
     title.textContent = `${Math.floor(m / 12)}년 ${m % 12 + 1}월`;
-    if (byPerson && state.view === 'people') { peopleView(first, last, dated); return rest(on); }
+    panel.hidden = byPerson && state.view === 'people';
+    if (panel.hidden) { peopleView(first, last, dated); return rest(on); }
     body.className = 'cal';
     const weeks = [];
     for (let sun = first - dow(first); sun <= last; sun += 7) weeks.push(week(sun, m, dated.filter((x) => x.a <= sun + 6 && x.b >= sun)));
     body.replaceChildren(h('div', { class: 'cal-head' }, WEEK.map((w, i) => h('span', { class: i ? '' : 'off' }, w))), ...weeks);
-    rest(on);
+    if (!state.day || key(state.day) !== m) state.day = key(today) === m ? today : first;
+    pickDay(state.day, dated); rest(on);
+  }
+  /** 휴대폰에서는 달력에 건수만 두고, 누른 날의 작업을 아래에 목록으로 보여준다. */
+  function pickDay(d, dated) {
+    state.day = d; const list = dated.filter((x) => x.a <= d && x.b >= d).map((x) => x.t), due = dues().filter((x) => x.at === d);
+    body.querySelectorAll('.day-hit').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.d) === d)));
+    panel.replaceChildren(h('h3', {}, text(d), h('span', { class: 'muted' }, `${list.length}건`)), ...due.map((x) => h('p', { class: 'day-due' }, h('span', { class: 'due-tag' }, '마감일'), x.project && h('a', { href: `/projects/${x.project.id}` }, x.project.name))),
+      list.length ? h('ul', { class: 'list' }, list.map((t) => taskRow(t, sub, () => open(t)))) : h('p', { class: 'muted' }, '작업 없음'));
   }
   function rest(on) {
     const list = on.filter((t) => !t.start || !t.end);
@@ -44,7 +53,7 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
   }
   function bar({ t, a, b }, from, to, col, row, who) {
     const x = Math.max(a, from), y = Math.min(b, to);
-    return h('button', { class: `ev ${barClass(t.state)} ${a < from ? 'more-l' : ''} ${b > to ? 'more-r' : ''}`, title: [t.assignee || '담당 미지정', t.name, sub(t), `${t.start} ~ ${t.end}`].filter(Boolean).join(' · '), 'aria-label': `${t.assignee || '담당 미지정'}, ${t.name}, ${[sub(t), label(t)].filter(Boolean).join(', ')}, ${text(a)}부터 ${text(b)}까지`,
+    return h('button', { class: `ev ${barClass(t.state)} ${a < from ? 'more-l' : ''} ${b > to ? 'more-r' : ''}`, title: [t.assignee || '담당자 미지정', t.name, sub(t), `${t.start} ~ ${t.end}`].filter(Boolean).join(' · '), 'aria-label': `${t.assignee || '담당자 미지정'}, ${t.name}, ${[sub(t), label(t)].filter(Boolean).join(', ')}, ${text(a)}부터 ${text(b)}까지`,
       style: { 'grid-column': `${x - from + col} / ${y - from + col + 1}`, 'grid-row': row }, onclick: () => open(t) }, who && person(t.assignee), h('span', { class: 'what' }, t.name), sub(t) && h('small', {}, sub(t)));
   }
   function dueTag(d) {
@@ -62,6 +71,11 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
       days.map((d, i) => h('div', { class: `day ${key(d) === m ? '' : 'out'} ${i === 0 || i === 6 || off.has(d) ? 'rest' : ''}`, style: { 'grid-column': i + 1 } })),
       days.map((d, i) => h('div', { class: `date ${key(d) === m ? '' : 'out'} ${i === 0 || off.has(d) ? 'off' : ''} ${d === today ? 'today' : ''}`, style: { 'grid-column': i + 1 } },
         h('b', { 'aria-label': text(d) + (d === today ? ' 오늘' : '') }, String(day(d))), dueTag(d), off.has(d) && h('span', { class: 'one', title: off.get(d) }, off.get(d)))),
+      days.map((d, i) => {
+        const mine = list.filter((x) => x.a <= d && x.b >= d), kinds = [...new Set(mine.map((x) => barClass(x.t.state)))];
+        return h('button', { class: 'day-hit', 'data-d': d, style: { 'grid-column': i + 1 }, 'aria-label': `${text(d)} 작업 ${mine.length}건`, onclick: () => pickDay(d, tasks().filter((t) => t.start && t.end).map((t) => ({ t, a: num(t.start), b: num(t.end) }))) },
+          h('span', { class: 'dots' }, kinds.map((k) => h('i', { class: k }))), mine.length > 0 && h('small', {}, `${mine.length}건`));
+      }),
       put.filter((x) => x.i < lanes).map((x) => bar(x, sun, sun + 6, 1, x.i + 2, true)),
       ends.length > lanes && days.map((d, i) => {
         const hidden = put.filter((x) => x.i >= lanes && x.a <= d && x.b >= d).length;
@@ -78,17 +92,21 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
     h('header', { class: 'cal-top' }, h('div', { class: 'cal-nav' }, title,
       h('button', { class: 'btn', 'aria-label': '이전 달', onclick: () => move(state.month - 1) }, '‹'), h('button', { class: 'btn', onclick: () => move(key(today)) }, '오늘'), h('button', { class: 'btn', 'aria-label': '다음 달', onclick: () => move(state.month + 1) }, '›')),
       h('div', { class: 'cal-tools' }, byPerson && modes(), filters(draw), add && h('button', { class: 'btn primary', onclick: add }, '작업 추가'))),
-    body, h('div', { class: 'cal-foot' }, h('div', { class: 'key' }, [['done', '완료'], ['run', '진행 중'], ['late', '지연'], ['todo', '예정']].map(([c, t]) => h('span', {}, h('i', { class: `ev-key ${c}` }), t))), none));
+    body, panel, h('div', { class: 'cal-foot' }, h('div', { class: 'key' }, [['done', '완료'], ['run', '진행 중'], ['late', '지연'], ['todo', '예정']].map(([c, t]) => h('span', {}, h('i', { class: `ev-key ${c}` }), t))), none));
 }
 export function showTask(t, p, { link, onDone } = {}) {
   const row = (k, v) => [h('dt', {}, k), h('dd', {}, v)];
-  dialog(t.name, (box, close) => box.append(h('div', { class: 'title' }, person(t.assignee), h('h2', {}, t.name), tag(label(t))),
+  dialog(t.name, (box, close) => box.append(h('div', { class: 'title' }, person(t.assignee), h('h2', {}, t.name), tags(t)),
     h('dl', { class: 'detail' }, link && row('프로젝트', p.name), row('단계', [t.phase, t.group].filter(Boolean).join(' · ')), row('기간', t.start && t.end ? `${t.start} ~ ${t.end} (${t.duration}일)` : '일정 없음'),
       row('진행률', h('span', {}, meter(t.progress), pct(t.progress))), row('남은 기간', t.progress >= 1 ? '완료' : t.end ? dday(num(t.end) - num(p.today)) : '-'), row('완료 기준', t.criteria || '-'), p.columns.map((c) => row(c, t.extra[c] ?? '-'))),
     h('footer', {}, link && h('a', { class: 'btn', href: `/projects/${p.id}#calendar` }, '프로젝트 일정 보기'), h('button', { class: 'btn', onclick: close }, '닫기'), onDone && h('button', { class: 'btn primary', onclick: () => { close(); editTask({ p, t, onDone }); } }, '편집'))));
 }
-function showTasks(title, list, sub, open) {
+export function showTasks(title, list, sub, open) {
   dialog(title, (box, close) => box.append(h('h2', {}, `${title} · ${list.length}건`),
-    h('ul', { class: 'list day-list' }, list.map((t) => h('li', {}, h('button', { class: 'pick', onclick: () => { close(); open(t); } }, h('span', {}, h('span', { class: 'who-what' }, person(t.assignee), h('strong', {}, t.name)), h('span', { class: 'muted small' }, [sub(t), t.phase].filter(Boolean).join(' · '))), tag(label(t)))))),
+    h('ul', { class: 'list day-list' }, list.map((t) => taskRow(t, sub, () => { close(); open(t); }))),
     h('footer', {}, h('button', { class: 'btn', onclick: close }, '닫기'))));
+}
+
+function taskRow(t, sub, go) {
+  return h('li', {}, h('button', { class: 'pick', onclick: go }, h('span', {}, h('span', { class: 'who-what' }, person(t.assignee), h('strong', {}, t.name)), h('span', { class: 'muted small' }, [sub(t), t.phase].filter(Boolean).join(' · '))), tags(t)));
 }

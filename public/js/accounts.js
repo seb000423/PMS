@@ -1,4 +1,4 @@
-import { h, api, shell, failed, formDialog, field, dialog } from './common.js';
+import { h, api, cards, shell, failed, formDialog, field, dialog } from './common.js';
 const { user, main } = await shell({ current: 'accounts' });
 const load = async () => { try { render((await api('GET', '/api/users')).users); } catch (e) { failed(main, e); } };
 await load();
@@ -12,6 +12,6 @@ function render(users) {
       h('button', { class: 'btn danger', onclick: async () => { try { await api('DELETE', `/api/users/${u.id}`); close(); await load(); } catch (e) { err.textContent = e.message; } } }, '삭제')));
   });
   main.replaceChildren(h('div', { class: 'top' }, h('div', {}, h('h1', {}, '계정 관리'), h('p', { class: 'sub' }, `계정 ${users.length}개`)), h('button', { class: 'btn primary', onclick: add }, '계정 추가')),
-    h('section', { class: 'card' }, h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['이름', '아이디', '권한', ''].map((t) => h('th', {}, t)))), h('tbody', {}, users.map((u) => h('tr', {}, h('td', {}, h('strong', {}, u.name)), h('td', {}, u.login), h('td', {}, u.role === 'admin' ? '관리자' : '팀원'),
-      h('td', { class: 'n' }, u.id !== user.id && [h('button', { class: 'btn text', onclick: () => formDialog(`${u.name} 비밀번호 재설정`, [pw()], '재설정', (v) => api('PUT', `/api/users/${u.id}/password`, v)) }, '비밀번호 재설정'), h('button', { class: 'btn text danger', onclick: () => del(u) }, '삭제')]))))))));
+    h('section', { class: 'card' }, h('div', { class: 'scroll' }, cards(h('table', {}, h('thead', {}, h('tr', {}, ['이름', '아이디', '권한', '관리'].map((t) => h('th', {}, t)))), h('tbody', {}, users.map((u) => h('tr', {}, h('td', {}, h('strong', {}, u.name)), h('td', {}, u.login), h('td', {}, u.role === 'admin' ? '관리자' : '팀원'),
+      h('td', { class: 'n' }, u.id !== user.id && [h('button', { class: 'btn text', onclick: () => formDialog(`${u.name} 비밀번호 재설정`, [pw()], '재설정', (v) => api('PUT', `/api/users/${u.id}/password`, v)) }, '비밀번호 재설정'), h('button', { class: 'btn text danger', 'aria-label': `${u.name} 계정 삭제`, onclick: () => del(u) }, '삭제')])))))))));
 }

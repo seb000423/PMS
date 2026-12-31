@@ -1,4 +1,4 @@
-import { h, api, shell, failed, num, label, tidy, setEveryone } from './common.js';
+import { h, api, shell, failed, num, inState, tidy, setEveryone } from './common.js';
 import { calendarCard, showTask } from './calendar.js';
 import { addTask } from './edit.js';
 
@@ -20,14 +20,14 @@ function render(all) {
   const tasks = all.flatMap((p) => p.tasks.map((t) => ({ ...t, p })));
   const people = [...new Set(tasks.map((t) => t.assignee).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
   const mine = (p) => !state.project || String(p.id) === state.project;
-  const hit = () => tasks.filter((t) => mine(t.p) && (!state.status || label(t) === state.status || t.state === state.status) && (!state.who || (t.assignee || '없음') === state.who) && `${t.name} ${t.group ?? ''} ${t.p.name}`.toLowerCase().includes(state.q));
+  const hit = () => tasks.filter((t) => mine(t.p) && inState(t, state.status) && (!state.who || (t.assignee || '없음') === state.who) && `${t.name} ${t.group ?? ''} ${t.p.name}`.toLowerCase().includes(state.q));
   // 기준일을 고정한 프로젝트가 있어도 달력의 오늘은 실제 날짜를 쓴다.
   const today = num(all.find((p) => !p.fixedDate)?.today ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date()));
   const holidays = [...new Map(all.flatMap((p) => p.holidays).sort((a, b) => (a.name === '휴일' ? -1 : 0) - (b.name === '휴일' ? -1 : 0)).map((x) => [x.date, x])).values()];
   const select = (name, key, options, draw) => h('select', { 'aria-label': name, onchange: (e) => { state[key] = e.target.value; draw(); } }, h('option', { value: '' }, `${name} 전체`), options.map(([v, text]) => h('option', { value: v, selected: state[key] === v }, text)));
   const filters = (draw) => h('div', { class: 'filters' },
     h('input', { type: 'search', placeholder: '작업 찾기', 'aria-label': '작업 찾기', value: state.q, oninput: (e) => { state.q = e.target.value.trim().toLowerCase(); draw(); } }),
-    select('프로젝트', 'project', all.map((p) => [String(p.id), p.name]), draw), select('상태', 'status', ['예정', '진행 중', '승인 요청', '반려', '지연', '완료'].map((x) => [x, x]), draw), select('담당', 'who', [...people, '없음'].map((x) => [x, x]), draw));
+    select('프로젝트', 'project', all.map((p) => [String(p.id), p.name]), draw), select('상태', 'status', ['예정', '진행 중', '승인 요청', '반려', '지연', '완료'].map((x) => [x, x]), draw), select('담당자', 'who', [...people.map((x) => [x, x]), ...(tasks.some((t) => !t.assignee) ? [['없음', '미지정']] : [])], draw));
   main.replaceChildren(top, calendarCard({ state, today, holidays, filters, lanes: 8, tasks: hit,
     start: Math.min(...all.map((p) => num(p.start))), end: Math.max(...all.map((p) => Math.max(num(p.deadline), num(p.expectedEnd ?? p.deadline)))),
     dues: () => all.filter(mine).map((project) => ({ at: num(project.deadline), project })), sub: (t) => t.p.name, open: (t) => showTask(t, t.p, { link: true, onDone: load }),
