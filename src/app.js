@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { openDb } from './db.js';
 import { createAuth, hashPassword, checkPassword, sameText } from './auth.js';
 import { parseGantt } from './gantt.js';
+import { editGantt } from './edit.js';
 import { XlsxError } from './xlsx.js';
 import { compute, diff } from './schedule.js';
 import { today } from './dates.js';
@@ -24,8 +25,8 @@ async function body(req, limit) {
   for await (const c of req.body ?? []) { size += c.length; if (size > limit) throw tooBig(); parts.push(c); }
   return Buffer.concat(parts);
 }
-async function json(req) {
-  const raw = await body(req, 20000);
+async function json(req, limit = 20000) {
+  const raw = await body(req, limit);
   try { const v = JSON.parse(raw); if (v && typeof v === 'object') return v; } catch { /* 아래에서 알린다 */ }
   throw new HttpError(400, '요청 형식이 올바르지 않습니다.');
 }
@@ -59,6 +60,21 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
     return { ...p, model: JSON.parse(p.model) };
   };
 
+  /** 담당자를 처음 등장한 순서로 적어 둔다. 사람이 늘어도 이름표 색이 바뀌지 않게 하는 데 쓴다. */
+  const everyone = async (models) => {
+    const list = async () => (await db.all('SELECT name FROM people ORDER BY id')).map((x) => x.name);
+    const known = await list(), names = [...new Set(models.flatMap((m) => m.rows.map((r) => r.assignee).filter(Boolean)))].filter((n) => !known.includes(n));
+    for (const n of names) await db.all('INSERT INTO people (name) VALUES ($1) ON CONFLICT DO NOTHING', n);
+    return names.length ? list() : known;
+  };
+
+  const register = (up, user, web = false) => db.tx(async (t) => {
+    const { id: pid } = await t.get('INSERT INTO projects (name, model, upload_id) VALUES ($1,$2,0) RETURNING id', up.model.name, JSON.stringify(up.model));
+    const { id: uid } = await t.get('INSERT INTO uploads (project_id,filename,user_name,at,file,web) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', pid, up.filename, user.name, Date.now(), up.file, web);
+    await t.all('UPDATE projects SET upload_id = $1 WHERE id = $2', uid, pid);
+    return pid;
+  });
+
   const routes = [
     ['GET', '/api/session', async ({ user }) => { const setup = !user && (await needsSetup()); return send(200, { user, needsSetup: setup, needsCode: setup && setupCode !== null }); }, 'open'],
     ['POST', '/api/setup', async ({ req, ip }) => {
@@ -87,8 +103,8 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
 
     ['GET', '/api/projects', async () => {
       const day = now();
-      const rows = await db.all('SELECT p.id, p.model, u.at, u.user_name FROM projects p JOIN uploads u ON u.id = p.upload_id');
-      return send(200, { projects: rows.map((p) => { const { curve, people, ...r } = compute(JSON.parse(p.model), day); return { id: p.id, updatedAt: p.at, updatedBy: p.user_name, ...r }; }) });
+      const rows = (await db.all('SELECT p.id, p.model, p.upload_id, u.at, u.user_name FROM projects p JOIN uploads u ON u.id = p.upload_id ORDER BY p.id')).map((p) => ({ ...p, model: JSON.parse(p.model) }));
+      return send(200, { everyone: await everyone(rows.map((p) => p.model)), projects: rows.map((p) => { const { curve, ...r } = compute(p.model, day); return { id: p.id, version: p.upload_id, updatedAt: p.at, updatedBy: p.user_name, ...r }; }) });
     }],
     ['POST', '/api/projects', async ({ req, query, user }) => {
       const up = await upload(req);
@@ -96,19 +112,20 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
         const same = await db.get('SELECT id FROM projects WHERE name = $1 LIMIT 1', up.model.name);
         return send(200, { summary: brief(compute(up.model, now())), warnings: up.model.warnings, duplicate: Boolean(same) });
       }
-      const id = await db.tx(async (t) => {
-        const { id: pid } = await t.get('INSERT INTO projects (name, model, upload_id) VALUES ($1,$2,0) RETURNING id', up.model.name, JSON.stringify(up.model));
-        const { id: uid } = await t.get('INSERT INTO uploads (project_id,filename,user_name,at,file) VALUES ($1,$2,$3,$4,$5) RETURNING id', pid, up.filename, user.name, Date.now(), up.file);
-        await t.all('UPDATE projects SET upload_id = $1 WHERE id = $2', uid, pid);
-        return pid;
-      });
-      return send(201, { id });
+      return send(201, { id: await register(up, user) });
+    }],
+    // 엑셀 없이 웹에서 만들기: 공통 양식에 이름과 날짜를 채워 등록한다.
+    ['POST', '/api/projects/new', async ({ req, user }) => {
+      const { name, start, deadline } = await json(req);
+      const file = editGantt(await readFile(TEMPLATE), { project: { name: name ?? '', start: start ?? '', deadline: deadline ?? '' } }, { blank: true });
+      const model = parseGantt(file);
+      return send(201, { id: await register({ file, model, filename: `${model.name.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').trim() || '간트차트'}.xlsx` }, user, true) });
     }],
     ['GET', '/api/projects/:id', async ({ id }) => {
       const p = await project(id);
-      const uploads = (await db.all('SELECT id, filename, user_name AS "user", at, changes FROM uploads WHERE project_id = $1 ORDER BY id DESC LIMIT 100', p.id))
+      const uploads = (await db.all('SELECT id, filename, user_name AS "user", at, changes, web FROM uploads WHERE project_id = $1 ORDER BY id DESC LIMIT 100', p.id))
         .map((u) => ({ ...u, changes: u.changes ? JSON.parse(u.changes) : null }));
-      return send(200, { id: p.id, version: p.upload_id, uploads, ...compute(p.model, now()) });
+      return send(200, { id: p.id, version: p.upload_id, uploads, everyone: await everyone([p.model]), ...compute(p.model, now()) });
     }],
     ['PUT', '/api/projects/:id/file', async ({ req, query, id, user }) => {
       const up = await upload(req);
@@ -122,6 +139,31 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
         await t.all('UPDATE projects SET name = $1, model = $2, upload_id = $3 WHERE id = $4', up.model.name, JSON.stringify(up.model), uid, p.id);
       });
       return send(200, { ok: true });
+    }],
+    ['PATCH', '/api/projects/:id', async ({ req, id, user }) => {
+      const { version, edits } = await json(req, 200000);
+      if (!edits || typeof edits !== 'object') throw new HttpError(400, '요청 형식이 올바르지 않습니다.');
+      const conflict = () => new HttpError(409, '그사이 다른 사람이 먼저 고쳤습니다. 새로고침해 최신 내용을 확인한 뒤 다시 고쳐 주세요.');
+      const p = await project(id);
+      if (p.upload_id !== version) throw conflict();
+      const cur = await db.get('SELECT * FROM uploads WHERE id = $1', p.upload_id);
+      if (!cur) throw conflict();
+      const file = editGantt(cur.file, edits), model = parseGantt(file);
+      if (diff(p.model, model).count === 0) return send(200, { ok: true, changed: false });
+      if (file.length > MAX_FILE) throw new HttpError(413, '파일이 너무 커져 저장하지 못했습니다.');
+      // 같은 사람이 이어서 고친 것은 이력 한 줄로 모은다. 파일이 고칠 때마다 쌓이는 것도 막는다.
+      const last = cur.web && cur.changes && cur.user_name === user.name && Date.now() - cur.at < 10 * 60 * 1000
+        ? await db.get('SELECT file FROM uploads WHERE project_id = $1 AND id < $2 ORDER BY id DESC LIMIT 1', p.id, cur.id) : null;
+      const d = diff(last ? parseGantt(last.file) : p.model, model);
+      const before = brief(compute(p.model, now())), after = brief(compute(model, now()));
+      await db.tx(async (t) => {
+        const lock = await t.get('SELECT upload_id FROM projects WHERE id = $1 FOR UPDATE', p.id);
+        if (lock?.upload_id !== version) throw conflict();
+        const { id: uid } = await t.get('INSERT INTO uploads (project_id,filename,user_name,at,changes,file,web) VALUES ($1,$2,$3,$4,$5,$6,TRUE) RETURNING id', p.id, cur.filename, user.name, Date.now(), JSON.stringify(d), file);
+        if (last) await t.all('DELETE FROM uploads WHERE id = $1', cur.id);
+        await t.all('UPDATE projects SET name = $1, model = $2, upload_id = $3 WHERE id = $4', model.name, JSON.stringify(model), uid, p.id);
+      });
+      return send(200, { ok: true, changed: true, before, after });
     }],
     ['GET', '/api/projects/:id/file', async ({ id, query }) => {
       const p = await project(id);

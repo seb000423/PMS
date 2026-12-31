@@ -8,7 +8,10 @@ const KNOWN = ['항목', '작업 내용', '산출물', '완료 기준', '담당'
 const squash = (s) => s.replace(/\s+/g, '');
 const str = (v) => (v === null || v === undefined ? '' : String(v).trim());
 
-export function parseGantt(buffer) {
+export const parseGantt = (buffer) => readGantt(buffer).model;
+
+/** model은 계산에 쓰는 값, layout은 그 값이 엑셀 어디에 있는지(edit.js가 쓴다) */
+export function readGantt(buffer, { blank = false } = {}) {
   const wb = readWorkbook(buffer);
   const g = wb.sheet('간트차트');
   if (!g) throw new XlsxError('"간트차트" 시트가 없습니다. 공통 양식으로 만든 파일을 올려 주세요.');
@@ -38,14 +41,13 @@ export function parseGantt(buffer) {
     // 제목 칸이 병합되어 있을 수 있어 오른쪽으로 처음 나오는 값을 쓴다.
     for (let i = 1; at && i <= 3; i++) {
       const c = g.cell(at.row, at.col + i);
-      if (c.value !== null || c.formula) return c;
+      if (c.value !== null || c.formula) return { ...c, row: at.row, col: at.col + i };
     }
     return { value: null, formula: false };
   };
-  const name = str(beside('프로젝트명').value);
-  const start = parseDate(beside('시작일').value);
-  const deadline = parseDate(beside('프로젝트 마감일').value);
-  if (!name || name === '[프로젝트명]') throw new XlsxError('프로젝트명이 비어 있습니다. 간트차트 위쪽 노란 칸에 프로젝트명을 적어 주세요.');
+  const top = { name: beside('프로젝트명'), start: beside('시작일'), deadline: beside('프로젝트 마감일') };
+  const name = str(top.name.value), start = parseDate(top.start.value), deadline = parseDate(top.deadline.value);
+  if (!blank && (!name || name === '[프로젝트명]')) throw new XlsxError('프로젝트명이 비어 있습니다. 간트차트 위쪽 노란 칸에 프로젝트명을 적어 주세요.');
   if (!start) throw new XlsxError('프로젝트 시작일이 비어 있거나 날짜가 아닙니다. 간트차트 위쪽 노란 칸을 확인하세요.');
   if (!deadline) throw new XlsxError('프로젝트 마감일이 비어 있거나 날짜가 아닙니다. 간트차트 위쪽 노란 칸을 확인하세요.');
   const base = beside('기준일');
@@ -114,7 +116,7 @@ export function parseGantt(buffer) {
   const cfg = wb.sheet('설정');
   let statuses = DEFAULT_STATUSES;
   let holidays = [], holidayNames = {};
-  let people = [];
+  let people = [], peopleAt = null;
   if (cfg) {
     const list = (label, limit) => {
       const at = cfg.find(label);
@@ -125,14 +127,16 @@ export function parseGantt(buffer) {
     if (st.length >= 3) statuses = st;
     const off = list('휴일 날짜', Math.max(56, cfg.lastRow)).map(([d, n]) => [parseDate(d), str(n)]).filter(([d]) => d);
     holidays = off.map(([d]) => d); holidayNames = Object.fromEntries(off);
+    peopleAt = cfg.find('담당자 목록');
     people = list('담당자 목록', Math.max(40, cfg.lastRow)).map(([n]) => str(n)).filter((n) => n && n !== '전체' && n !== '없음');
   } else warnings.push('"설정" 시트가 없어 휴일을 빼지 못했고 상태별 진행률은 기본값을 썼습니다.');
 
   for (const t of rows) if (t.status === null) t.status = statuses[0][0];
 
-  return {
+  const model = {
     name, start, deadline,
     baseDate: base.formula ? null : parseDate(base.value),
     statuses, holidays, holidayNames, people, rows, warnings, columns: extras.map((x) => x.label),
   };
+  return { model, layout: { sheet: wb.path('간트차트'), settings: wb.path('설정'), head: head.row, cols, extras, top, peopleAt } };
 }

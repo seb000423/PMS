@@ -1,4 +1,4 @@
-import { h, api, dialog, pct, tag, bare } from './common.js';
+import { h, api, dialog, pct, tag, bare, field } from './common.js';
 
 /** project가 있으면 업데이트, 없으면 새 프로젝트 등록 */
 export function openUpload({ project, onDone, file: first }) {
@@ -18,8 +18,20 @@ export function openUpload({ project, onDone, file: first }) {
         ondrop: (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files[0]) check(e.dataTransfer.files[0]); } },
         input, h('strong', {}, '간트차트 엑셀 파일을 여기에 놓거나 눌러서 고르세요'), h('span', { class: 'muted' }, '.xlsx 파일, 4MB까지'));
       area.replaceChildren(...[error && h('p', { class: 'error', role: 'alert' }, error), drop,
-        !project && h('p', { class: 'muted small' }, ['양식이 없으면 ', h('a', { href: '/api/template' }, '간트차트 양식을 내려받아'), ' 프로젝트명, 시작일, 마감일을 채워 주세요.'])].filter(Boolean));
+        !project && h('p', { class: 'muted small' }, ['양식이 없으면 ', h('a', { href: '/api/template' }, '간트차트 양식을 내려받아'), ' 프로젝트명, 시작일, 마감일을 채워 주세요.']),
+        !project && h('div', {}, h('button', { class: 'btn', type: 'button', onclick: blank }, '엑셀 없이 만들기'))].filter(Boolean));
       foot.replaceChildren(cancel());
+    }
+
+    /** 엑셀 없이: 이름과 날짜만 받아 공통 양식의 기본 단계로 만든다. */
+    function blank() {
+      const err = h('p', { class: 'error', role: 'alert', hidden: true }), ok = h('button', { class: 'btn primary' }, '만들기');
+      const form = h('form', { onsubmit: async (e) => {
+        e.preventDefault(); ok.disabled = true; err.hidden = true;
+        try { const done = await api('POST', '/api/projects/new', Object.fromEntries(new FormData(form))); close(); onDone(done); } catch (x) { err.textContent = x.message; err.hidden = false; ok.disabled = false; }
+      } }, field('프로젝트명', { name: 'name', maxlength: 100 }), h('div', { class: 'pair' }, field('시작일', { name: 'start', type: 'date' }), field('마감일', { name: 'deadline', type: 'date' })),
+      h('p', { class: 'muted small' }, '기획, 설계, 구현, 테스트, 배포 단계가 기본으로 들어갑니다. 만든 뒤 웹에서 고치거나 지울 수 있습니다.'), err, h('footer', {}, h('button', { class: 'btn', type: 'button', onclick: () => choose() }, '뒤로'), ok));
+      area.replaceChildren(form); foot.replaceChildren(); form.elements.name.focus();
     }
 
     async function check(file) {
