@@ -119,7 +119,7 @@ function phaseTable(list, tasks) {
       return g ? [h('tr', { class: 'sub grp' }, h('td', { colspan: 7 + extra.length }, g.name)), line] : [line];
     });
   };
-  const has = (f) => { const n = tasks.filter((t) => t.phaseId === f.id).reduce((a, t) => a + t.files.length, 0); return n > 0 && h('span', { class: 'muted' }, `파일 ${n}개`); };
+  const has = (f) => { const n = tasks.filter((t) => t.phaseId === f.id).reduce((a, t) => a + t.files.length, 0); return n > 0 && h('span', { class: 'muted' }, `산출물 ${n}개`); };
   const block = (f) => { const k = open(f), more = [f.state !== '지연' && k.late.length && `지연 ${k.late.length}`, k.waiting.length && `승인 대기 ${k.waiting.length}`, k.nobody.length && `미지정 ${k.nobody.length}`].filter(Boolean); return [`${f.remaining} / ${f.total}건`, more.length > 0 && h('span', { class: 'muted' }, ` · ${more.join(' · ')}`)]; };
   const draw = () => { body.replaceChildren(...list.flatMap((f) => {
     const on = state.open.has(f.id);

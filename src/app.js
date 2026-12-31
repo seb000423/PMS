@@ -7,7 +7,7 @@ import { editGantt } from './edit.js';
 import { XlsxError } from './xlsx.js';
 import { compute, diff } from './schedule.js';
 import { today } from './dates.js';
-import { PART, MAX_ATTACH, MAX_PER_TASK, kindOf, taskKeys, movedKeys } from './files.js';
+import { PART, MAX_ATTACH, MAX_PER_TASK, kindOf, taskKeys, movedKeys, driveUrl } from './files.js';
 
 const TEMPLATE = new URL('../template/gantt-template.xlsx', import.meta.url);
 const MAX_FILE = 4 * 1024 * 1024; // Vercel 함수가 받을 수 있는 크기(4.5MB)보다 작게
@@ -82,7 +82,7 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
     const used = new Set(keys), lost = files.filter((f) => !used.has(f.task_key));
     return { ...r, tasks: r.tasks.map((t, i) => ({ ...t, files: show(by.get(keys[i]) ?? []) })), lostFiles: show(lost).map((f, i) => ({ ...f, task: JSON.parse(lost[i].task_key.replace(/#\d+$/, ''))[2] })) };
   };
-  const FILES = 'SELECT id, project_id, task_key, filename, size, user_id, user_name AS "user", at FROM attachments WHERE ready';
+  const FILES = 'SELECT id, project_id, task_key, filename, size, url, user_id, user_name AS "user", at FROM attachments WHERE ready';
   /** 이름이나 단계가 바뀐 작업의 파일을 따라 옮긴다. */
   const relink = async (t, pid, before, after) => {
     if (!(await t.get('SELECT 1 AS x FROM attachments WHERE project_id = $1 LIMIT 1', pid))) return;
@@ -93,6 +93,15 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
     if (!f) throw new HttpError(404, '파일을 찾을 수 없습니다. 삭제되었을 수 있습니다.');
     return f;
   };
+
+  /** 산출물을 붙일 작업의 키. 화면이 오래됐으면 엉뚱한 작업에 붙지 않게 막는다. */
+  const placeOf = (p, b) => {
+    if (p.upload_id !== b.version) throw new HttpError(409, '그사이 다른 사람이 먼저 고쳤습니다. 새로고침한 뒤 다시 첨부해 주세요.');
+    const tasks = compute(p.model, now()).tasks, at = tasks.findIndex((t) => t.id === b.task);
+    if (at < 0) throw new HttpError(404, '작업을 찾을 수 없습니다.');
+    return taskKeys(tasks)[at];
+  };
+  const room = async (pid, key) => { if ((await db.get('SELECT count(*)::int AS n FROM attachments WHERE project_id = $1 AND task_key = $2 AND ready', pid, key)).n >= MAX_PER_TASK) throw new HttpError(400, `작업 하나에 ${MAX_PER_TASK}개까지 첨부할 수 있습니다.`); };
 
   const register = (up, user, web = false) => db.tx(async (t) => {
     const { id: pid } = await t.get('INSERT INTO projects (name, model, upload_id) VALUES ($1,$2,0) RETURNING id', up.model.name, JSON.stringify(up.model));
@@ -236,19 +245,23 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
     ['DELETE', '/api/projects/:id', async ({ id }) => { await project(id); await db.all('DELETE FROM projects WHERE id = $1', id); return send(200, { ok: true }); }, 'admin'],
     // 첨부: 자리를 만들고(POST) → 조각을 올리고(PUT) → 마친다(done). 끝나지 않은 것은 보이지 않고 하루 뒤 지운다.
     ['POST', '/api/projects/:id/attachments', async ({ req, id, user }) => {
-      const b = await json(req), p = await project(id);
-      if (p.upload_id !== b.version) throw new HttpError(409, '그사이 다른 사람이 먼저 고쳤습니다. 새로고침한 뒤 다시 첨부해 주세요.');
-      const tasks = compute(p.model, now()).tasks, at = tasks.findIndex((t) => t.id === b.task);
-      if (at < 0) throw new HttpError(404, '작업을 찾을 수 없습니다.');
+      const b = await json(req), p = await project(id), key = placeOf(p, b);
       const filename = String(b.filename ?? '').replace(/[\\/\x00-\x1f]/g, '').trim().slice(-150);
       if (!kindOf(filename)) throw new HttpError(400, 'PDF, 워드, 엑셀, 파워포인트, 한글, 이미지, ZIP 파일만 첨부할 수 있습니다.');
       if (!Number.isSafeInteger(b.size) || b.size < 1) throw new HttpError(400, '파일이 비어 있습니다.');
       if (b.size > MAX_ATTACH) throw new HttpError(413, `첨부 파일은 ${MAX_ATTACH / 1048576}MB까지 올릴 수 있습니다.`);
-      const key = taskKeys(tasks)[at];
-      if ((await db.get('SELECT count(*)::int AS n FROM attachments WHERE project_id = $1 AND task_key = $2 AND ready', p.id, key)).n >= MAX_PER_TASK) throw new HttpError(400, `작업 하나에 ${MAX_PER_TASK}개까지 첨부할 수 있습니다.`);
+      await room(p.id, key);
       await db.all('DELETE FROM attachments WHERE NOT ready AND at < $1', Date.now() - 864e5);
       const { id: aid } = await db.get('INSERT INTO attachments (project_id,task_key,filename,size,user_id,user_name,at) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id', p.id, key, filename, b.size, user.id, user.name, Date.now());
       return send(201, { id: aid, part: PART });
+    }],
+    ['POST', '/api/projects/:id/links', async ({ req, id, user }) => {
+      const b = await json(req), p = await project(id), key = placeOf(p, b), url = driveUrl(b.url), name = String(b.name ?? '').replace(/[\x00-\x1f]/g, ' ').trim().slice(0, 150);
+      if (!url) throw new HttpError(400, '구글 드라이브에서 복사한 링크를 붙여넣어 주세요.');
+      if (!name) throw new HttpError(400, '이름을 입력해 주세요.');
+      await room(p.id, key);
+      const { id: aid } = await db.get('INSERT INTO attachments (project_id,task_key,filename,size,user_id,user_name,at,url,ready) VALUES ($1,$2,$3,0,$4,$5,$6,$7,TRUE) RETURNING id', p.id, key, name, user.id, user.name, Date.now(), url);
+      return send(201, { id: aid });
     }],
     ['PUT', '/api/attachments/:id/part', async ({ req, query, id, user }) => {
       const f = await attachment(id, false), n = Number(query.get('n'));
@@ -269,7 +282,8 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
       return send(200, { ok: true });
     }],
     ['GET', '/api/attachments/:id', async ({ id }) => {
-      const f = await attachment(id, true), kind = kindOf(f.filename), last = Math.ceil(f.size / PART);
+      const f = await attachment(id, true); if (f.url) throw new HttpError(404, '파일이 아니라 링크입니다.');
+      const kind = kindOf(f.filename), last = Math.ceil(f.size / PART);
       let n = 0;
       const data = new ReadableStream({ async pull(c) {
         const part = n < last && (await db.get('SELECT data FROM attachment_parts WHERE attachment_id = $1 AND n = $2', f.id, n));

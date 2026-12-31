@@ -29,3 +29,9 @@ export function movedKeys(before, after) {
   for (const [name, k] of gone) { const to = fresh.filter(([n]) => n === name); if (to.length === 1 && gone.filter(([n]) => n === name).length === 1) pairs.push([k, to[0][1]]); }
   return pairs;
 }
+
+/** 구글 드라이브 링크만 받는다. 주소가 맞지 않으면 null */
+export function driveUrl(text) {
+  let u; try { u = new URL(String(text ?? '').trim()); } catch { return null; }
+  return u.protocol === 'https:' && ['drive.google.com', 'docs.google.com'].includes(u.hostname) && !u.port && !u.username && !u.password && u.pathname.length > 1 && u.href.length <= 1000 ? u.href : null;
+}
