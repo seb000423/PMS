@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>프로젝트 관리 시스템</title>
+  <style>
+    @font-face {
+      font-family: Pretendard;
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: swap;
+      src: url("./PretendardVariable.woff2") format("woff2");
+    }
+
+    * { box-sizing: border-box }
+    :root {
+      --ink: #191c1e;
+      --accent: #006282;
+      font-family: Pretendard, sans-serif;
+      color: var(--ink);
+      background-color: #fafbfb;
+    }
+
+    body {
+      margin: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      place-items: center;
+      min-height: 100vh;
+      min-height: 100svh;
+      padding: 64px 24px;
+      background: url("./phase.png") center / cover no-repeat;
+    }
+
+    main { width: min(384px, 100%) }
+    header { text-align: center; margin-bottom: 44px }
+    img { display: block; width: min(210px, 82%); height: auto; margin: 0 auto }
+    h1 {
+      margin: 28px 0 0;
+      font-size: 36px;
+      line-height: 1.3;
+      font-weight: 650;
+      letter-spacing: -.022em;
+      word-spacing: .03em;
+    }
+
+    .field + .field { margin-top: 24px }
+    label {
+      display: block;
+      margin-bottom: 10px;
+      font-size: 16px;
+      font-weight: 570;
+      letter-spacing: -.015em;
+      line-height: 22px;
+    }
+    .control { position: relative; display: flex; align-items: center }
+    input, button { font: inherit; color: inherit; border-radius: 6px }
+    input {
+      width: 100%;
+      min-width: 0;
+      height: 54px;
+      border: 1px solid #bfc6ca;
+      background: white;
+      padding: 0 48px;
+      font-size: 17px;
+      line-height: 1.5;
+      caret-color: var(--accent);
+    }
+    input::-ms-reveal { display: none }
+    input:hover { border-color: #858c91 }
+    input:focus { outline: none; border: 2px solid var(--accent); padding-inline: 47px }
+    svg {
+      display: block;
+      width: 20px;
+      height: 20px;
+      stroke: currentColor;
+      stroke-width: 1.65;
+      stroke-linejoin: round;
+      stroke-linecap: round;
+      fill: none;
+    }
+    .control > svg {
+      position: absolute;
+      left: 17px;
+      color: #747d81;
+      pointer-events: none;
+    }
+    button {
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      border: 0;
+    }
+    button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+    .reveal {
+      position: absolute;
+      right: 4px;
+      height: 44px;
+      width: 46px;
+      background: transparent;
+      color: #747d81;
+    }
+    .reveal:hover { color: var(--accent) }
+    .reveal[aria-pressed="false"] path:last-child { display: none }
+    .submit {
+      width: 100%;
+      height: 56px;
+      margin-top: 32px;
+      background: var(--accent);
+      color: white;
+      font-size: 18px;
+      letter-spacing: -.02em;
+      font-weight: 640;
+    }
+    .submit:hover { filter: brightness(.93) }
+    .submit:active { filter: brightness(.87) }
+    @media (max-width: 680px), (max-height: 660px) {
+      body { background-size: max(1110px, 100vw, 160svh) auto }
+      main { max-width: 340px }
+      h1 { font-size: 28px }
+      header { margin-bottom: 40px }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="./logo.png" width="252" height="26" alt="ONE AUTOMATION">
+      <h1>프로젝트 관리 시스템</h1>
+    </header>
+    <form>
+      <div class="field">
+        <label for="user">아이디</label>
+        <div class="control">
+          <input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="7.5" r="4"/>
+            <path d="M4.5 20.5v-1.2c0-3.3 3.2-5.3 7.5-5.3s7.5 2 7.5 5.3v1.2"/>
+          </svg>
+        </div>
+      </div>
+      <div class="field">
+        <label for="pass">비밀번호</label>
+        <div class="control">
+          <input id="pass" name="password" type="password" autocomplete="current-password" required>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="4.5" y="10" width="15" height="11" rx="2.5"/>
+            <path d="M7.5 10V7.5a4.5 4.5 0 0 1 9 0V10M12 14.5v2"/>
+          </svg>
+          <button type="button" class="reveal" aria-label="비밀번호 표시" aria-pressed="false" aria-controls="pass">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M1.7 12C4 7.5 7.8 5.2 12 5.2S20 7.5 22.3 12C20 16.5 16.2 18.8 12 18.8S4 16.5 1.7 12Z"/>
+              <circle cx="12" cy="12" r="3.15"/>
+              <path d="m3.5 3.5 17 17"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <button type="submit" class="submit">로그인</button>
+    </form>
+  </main>
+  <script>
+    const pass = document.getElementById('pass');
+    const reveal = document.querySelector('.reveal');
+    reveal.addEventListener('click', () => {
+      const show = pass.type === 'password';
+      pass.type = show ? 'text' : 'password';
+      reveal.setAttribute('aria-pressed', String(show));
+    });
+    document.querySelector('form').addEventListener('submit', event => event.preventDefault());
+  </script>
+</body>
+</html>
