@@ -86,7 +86,7 @@ function crew(all) {
   const title = h('h2', { 'aria-live': 'polite' }), body = h('div', {}), seg = h('div', { class: 'seg', role: 'group', 'aria-label': '보기 방식' });
   const go = (day, view = work.view) => { work.day = day; work.view = view; draw(); };
   const order = (list) => { const names = [...new Set(list.map((x) => x.t.assignee ?? ''))], n = (who) => list.filter((x) => (x.t.assignee ?? '') === who); return names.sort((a, b) => !a - !b || n(b).filter((x) => x.t.state === '지연').length - n(a).filter((x) => x.t.state === '지연').length || n(b).length - n(a).length || a.localeCompare(b)).map((who) => [who, n(who)]); };
-  const head = (d) => h('button', { class: `wd ${off.has(d) || dow(d) % 6 === 0 ? 'rest' : ''} ${d === today ? 'today' : ''}`, 'aria-pressed': String(work.view === 'day' && d === work.day), title: off.get(d), 'aria-label': `${md(d)} 작업 ${on(d).length}건`, onclick: () => go(d, 'day') }, h('span', {}, '일월화수목금토'[dow(d)]), h('b', {}, String(new Date(d * 864e5).getUTCDate())), h('em', {}, (off.has(d) && (off.get(d) || '휴일')) || (on(d).length ? `${on(d).length}건` : '')));
+  const head = (d) => h('button', { class: `wd ${off.has(d) || dow(d) % 6 === 0 ? 'rest' : ''} ${d === today ? 'today' : ''}`, 'aria-pressed': String(work.view === 'day' && d === work.day), title: off.get(d), 'aria-label': `${d === today ? '오늘 ' : ''}${md(d)} 작업 ${on(d).length}건`, onclick: () => go(d, 'day') }, h('b', {}, `${new Date(d * 864e5).getUTCDate()}일 (${'일월화수목금토'[dow(d)]})`), d === today && h('strong', {}, '오늘'), h('em', {}, (off.has(d) && (off.get(d) || '휴일')) || (on(d).length ? `${on(d).length}건` : '없음')));
 
   function draw() {
     const mon = work.day - (dow(work.day) + 6) % 7, week = Array.from({ length: 7 }, (_, i) => mon + i);
