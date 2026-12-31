@@ -54,5 +54,5 @@ export function donut(counts, pick) {
         at += len; return el;
       }),
       h('text', { x: 84, y: 88, 'text-anchor': 'middle', class: 'total' }, `${total}건`), h('text', { x: 84, y: 107, 'text-anchor': 'middle', class: 'cap' }, '전체 작업')),
-    h('ul', { class: 'legend' }, items.map(([k, v]) => h('li', {}, h('button', { disabled: !v, 'aria-label': `${k} 작업 ${v}건 보기`, onclick: () => pick(k) }, h('i', { style: { background: COLORS[k] } }), k, h('b', {}, `${v}건`), h('span', { class: 'pc' }, total ? pct(v / total) : '0%'))))));
+    h('ul', { class: 'legend' }, items.map(([k, v]) => h('li', {}, h('button', { disabled: !v, 'aria-label': `${k} 작업 ${v}건 보기`, onclick: () => pick(k) }, h('i', { style: { background: COLORS[k] } }), k, h('b', {}, `${v}건`), h('span', { class: 'share' }, total ? pct(v / total) : '0%'))))));
 }
