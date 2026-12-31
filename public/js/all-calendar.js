@@ -1,4 +1,4 @@
-import { h, api, shell, failed, num, label, tidy, setEveryone } from './common.js';
+import { h, api, shell, failed, num, inState, tidy, setEveryone } from './common.js';
 import { calendarCard, showTask } from './calendar.js';
 import { addTask } from './edit.js';
 
@@ -20,7 +20,7 @@ function render(all) {
   const tasks = all.flatMap((p) => p.tasks.map((t) => ({ ...t, p })));
   const people = [...new Set(tasks.map((t) => t.assignee).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'));
   const mine = (p) => !state.project || String(p.id) === state.project;
-  const hit = () => tasks.filter((t) => mine(t.p) && (!state.status || label(t) === state.status || t.state === state.status) && (!state.who || (t.assignee || '없음') === state.who) && `${t.name} ${t.group ?? ''} ${t.p.name}`.toLowerCase().includes(state.q));
+  const hit = () => tasks.filter((t) => mine(t.p) && inState(t, state.status) && (!state.who || (t.assignee || '없음') === state.who) && `${t.name} ${t.group ?? ''} ${t.p.name}`.toLowerCase().includes(state.q));
   // 기준일을 고정한 프로젝트가 있어도 달력의 오늘은 실제 날짜를 쓴다.
   const today = num(all.find((p) => !p.fixedDate)?.today ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date()));
   const holidays = [...new Map(all.flatMap((p) => p.holidays).sort((a, b) => (a.name === '휴일' ? -1 : 0) - (b.name === '휴일' ? -1 : 0)).map((x) => [x.date, x])).values()];

@@ -25,8 +25,8 @@ async function save(p, edits, onDone) {
 function shellForm(title, build) {
   dialog(title, (box, close) => {
     const err = h('p', { class: 'error', role: 'alert', hidden: true }), ok = h('button', { class: 'btn primary' }, '저장');
-    const run = async (fn) => { ok.disabled = true; err.hidden = true; try { await fn(); close(); } catch (e) { err.textContent = e.message; err.hidden = false; ok.disabled = false; } };
-    const { body, submit, left } = build({ run, close });
+    const run = async (fn) => { ok.disabled = true; err.hidden = true; try { if ((await fn()) === false) ok.disabled = false; else close(); } catch (e) { err.textContent = e.message; err.hidden = false; ok.disabled = false; } };
+    const { body, submit, left } = build({ run, close, ok });
     box.append(h('h2', {}, title), h('form', { onsubmit: (e) => { e.preventDefault(); run(submit); } }, body, err,
       h('footer', {}, left, h('button', { class: 'btn', type: 'button', onclick: close }, '취소'), ok)));
   });
@@ -51,16 +51,25 @@ function taskFields(p, t) {
   };
   f.criteria.value = t?.criteria ?? '';
   const auto = h('input', { type: 'radio', name: 'mode', checked: !t || t.autoStart }), fixed = h('input', { type: 'radio', name: 'mode', checked: Boolean(t && !t.autoStart) });
+  // 고른 상태를 기억해 두어, 완료 기준을 고치는 동안 잠시 고를 수 없게 되어도 다시 돌아온다.
+  let wanted = t?.input || p.statuses[0].name;
   const status = () => {
-    const now = f.status.value || t?.input || p.statuses[0].name, ok = p.statuses.filter((s) => s.basic || f.criteria.value.includes('승인'));
+    const now = wanted, ok = p.statuses.filter((s) => s.basic || f.criteria.value.includes('승인'));
     f.status.replaceChildren(...options(ok.map((s) => [s.name, s.name]), now));
-    if (!ok.some((s) => s.name === now)) f.status.value = t && ok.some((s) => s.name === t.input) ? t.input : ok[0].name;
+    if (!ok.some((s) => s.name === now)) f.status.value = ok[0].name;
   };
   const mode = () => { f.start.disabled = auto.checked; f.start.required = fixed.checked; if (auto.checked) f.start.value = t?.autoStart ? t.start ?? '' : ''; f.end.disabled = !f.start.value; ends(); };
   const ends = () => { f.end.disabled = !f.start.value; f.end.min = f.start.value; f.end.value = f.start.value && f.duration.value > 0 ? iso(cal.end(num(f.start.value), Number(f.duration.value))) : ''; };
-  f.criteria.addEventListener('input', status); auto.addEventListener('change', mode); fixed.addEventListener('change', mode);
+  f.criteria.addEventListener('input', status); f.status.addEventListener('change', () => { wanted = f.status.value; }); auto.addEventListener('change', mode); fixed.addEventListener('change', mode);
   f.start.addEventListener('change', ends); f.duration.addEventListener('input', ends);
-  f.end.addEventListener('change', () => { if (f.end.value && f.start.value && f.end.value >= f.start.value) f.duration.value = cal.count(num(f.start.value), num(f.end.value)); else ends(); });
+  const note = h('p', { class: 'muted small', role: 'status', hidden: true });
+  f.end.addEventListener('change', () => {
+    if (!f.start.value || !(f.end.value >= f.start.value)) return;
+    f.duration.value = cal.count(num(f.start.value), num(f.end.value));
+    const real = iso(cal.end(num(f.start.value), Number(f.duration.value)));
+    note.hidden = real === f.end.value; note.textContent = `주말과 휴일을 빼면 종료일은 ${real}입니다.`;
+  });
+  f.end.addEventListener('blur', () => ends());
   status(); if (t?.start && t.end) { f.end.min = t.start; f.start.disabled = auto.checked; } else mode();
   const extra = p.columns.map((c) => [c, input(t?.extra[c], { maxlength: 500 })]);
   const first = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value])), firstAuto = auto.checked;
@@ -70,8 +79,15 @@ function taskFields(p, t) {
       h('div', { class: 'pair' }, label('담당', f.assignee), label('상태', f.status)), h('datalist', { id: 'people-list' }, names.map((n) => h('option', { value: n }))),
       label('작업 내용', f.name),
       h('fieldset', {}, h('legend', {}, '일정'), h('div', { class: 'radios' }, h('label', {}, auto, '앞 작업이 끝나면 자동으로 시작'), h('label', {}, fixed, '시작일 직접 지정')),
-        h('div', { class: 'triple' }, label('시작일', f.start), label('작업기간 (일)', f.duration), label('종료일', f.end))),
+        h('div', { class: 'triple' }, label('시작일', f.start), label('작업기간 (일)', f.duration), label('종료일', f.end)), note),
       h('div', { class: 'pair' }, label('실제 걸린 기간 (일)', f.actual), label('산출물', f.output)), label('완료 기준', f.criteria), extra.map(([c, el]) => label(c, el))],
+    /** 프로젝트를 바꿔 다시 그릴 때 적던 내용을 옮긴다. */
+    keep: () => ({ v: Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value])), wanted, fixed: fixed.checked, extra: extra.map(([c, el]) => [c, el.value]) }),
+    restore(k) {
+      for (const n in k.v) if (n !== 'status') f[n].value = k.v[n];
+      wanted = k.wanted; status(); fixed.checked = k.fixed; auto.checked = !k.fixed; mode(); if (k.fixed) { f.start.value = k.v.start; ends(); }
+      for (const [c, el] of extra) el.value = k.extra.find(([n]) => n === c)?.[1] ?? '';
+    },
     /** 바뀐 값만 */
     values() {
       const v = {}, all = !t;
@@ -121,7 +137,7 @@ export function addTask({ p, all, onDone }) {
     let now = p ?? all[0], form, place;
     const area = h('div', { class: 'stack' });
     const draw = () => {
-      form = taskFields(now); place = placeField(now);
+      const kept = form?.keep(); form = taskFields(now); place = placeField(now); if (kept) form.restore(kept);
       const pick = !p && all.length > 1 && h('select', { onchange: (e) => { now = all.find((x) => String(x.id) === e.target.value); draw(); } }, options(all.map((x) => [String(x.id), x.name]), String(now.id)));
       area.replaceChildren(...[pick && label('프로젝트', pick), place.el, ...form.body.flat()].filter(Boolean));
     };
@@ -134,18 +150,22 @@ export function addTask({ p, all, onDone }) {
 
 /** 프로젝트 이름과 날짜, 단계와 기능 그룹의 이름을 고친다. */
 export function editProject({ p, onDone }) {
-  shellForm('프로젝트 편집', () => {
+  shellForm('프로젝트 편집', ({ ok }) => {
     const name = input(bare(p.name), { required: true, maxlength: 100 }), start = input(p.start, { type: 'date', required: true }), deadline = input(p.deadline, { type: 'date', required: true });
     const parts = p.phases.filter((f) => f.row).flatMap((f) => [{ ...f, top: true }, ...f.groups.map((g) => ({ ...g, of: f.row }))]).map((x) => ({ ...x, el: input(x.name, { required: true, maxlength: 100, 'aria-label': `${x.top ? '단계' : '기능 그룹'} 이름` }), gone: false }));
     const lines = parts.map((x) => {
       const line = h('div', { class: x.top ? '' : 'in' }, x.el, h('span', { class: 'muted small count' }, `${x.total}건`));
       const mark = (y, on) => { y.gone = on; y.el.disabled = on; y.line.classList.toggle('gone', on); y.button.textContent = on ? '되돌리기' : '삭제'; };
-      x.button = h('button', { class: 'btn', type: 'button', onclick: () => { const on = !x.gone; mark(x, on); if (x.top) parts.filter((y) => y.of === x.row).forEach((y) => mark(y, on)); } }, '삭제');
+      x.button = h('button', { class: 'btn', type: 'button', onclick: () => { const on = !x.gone; mark(x, on); if (x.top) parts.filter((y) => y.of === x.row).forEach((y) => mark(y, on)); count(); } }, '삭제');
       line.append(x.button); x.line = line; return line;
     });
+    // 단계를 지우면 그 안의 작업도 지워진다. 몇 건인지 버튼에 적고 한 번 더 묻는다.
+    let sure = false;
+    const warn = h('p', { class: 'error', role: 'alert', hidden: true }), lost = () => parts.filter((x) => x.gone && !(x.of && parts.find((y) => y.row === x.of).gone)).reduce((a, x) => a + x.total, 0);
+    const count = () => { const n = lost(); sure = false; warn.hidden = true; ok.textContent = n ? `저장 (작업 ${n}건 삭제)` : '저장'; ok.classList.remove('danger-fill'); };
     return {
       body: [label('프로젝트명', name), h('div', { class: 'pair' }, label('시작일', start), label('마감일', deadline)),
-        h('fieldset', {}, h('legend', {}, '단계와 기능 그룹'), h('div', { class: 'parts' }, lines)), h('p', { class: 'muted small' }, '단계나 기능 그룹을 삭제하면 그 안의 작업도 함께 삭제됩니다.')],
+        h('fieldset', {}, h('legend', {}, '단계와 기능 그룹'), h('div', { class: 'parts' }, lines)), warn],
       submit: () => {
         const project = {}, edits = {};
         if (name.value !== bare(p.name)) project.name = name.value;
@@ -154,6 +174,10 @@ export function editProject({ p, onDone }) {
         if (Object.keys(project).length) edits.project = project;
         const names = parts.filter((x) => !x.gone && x.el.value !== x.name).map((x) => ({ row: x.row, name: x.el.value })), remove = parts.filter((x) => x.gone).map((x) => x.row);
         if (names.length) edits.names = names; if (remove.length) edits.remove = remove;
+        if (lost() && !sure) {
+          sure = true; warn.hidden = false; warn.textContent = `삭제한 단계의 작업 ${lost()}건이 함께 지워집니다. 계속하려면 한 번 더 눌러 주세요.`;
+          ok.textContent = `작업 ${lost()}건 삭제하고 저장`; ok.classList.add('danger-fill'); return false;
+        }
         return Object.keys(edits).length ? save(p, edits, onDone) : toast('바뀐 내용이 없습니다.');
       },
     };

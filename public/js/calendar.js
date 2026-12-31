@@ -1,4 +1,4 @@
-import { h, dialog, pct, tag, label, barClass, meter, num, dday, person } from './common.js';
+import { h, dialog, pct, tag, tags, label, barClass, meter, num, dday, person } from './common.js';
 import { editTask } from './edit.js';
 
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'], LANES = 5;
@@ -82,13 +82,13 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
 }
 export function showTask(t, p, { link, onDone } = {}) {
   const row = (k, v) => [h('dt', {}, k), h('dd', {}, v)];
-  dialog(t.name, (box, close) => box.append(h('div', { class: 'title' }, person(t.assignee), h('h2', {}, t.name), tag(label(t))),
+  dialog(t.name, (box, close) => box.append(h('div', { class: 'title' }, person(t.assignee), h('h2', {}, t.name), tags(t)),
     h('dl', { class: 'detail' }, link && row('프로젝트', p.name), row('단계', [t.phase, t.group].filter(Boolean).join(' · ')), row('기간', t.start && t.end ? `${t.start} ~ ${t.end} (${t.duration}일)` : '일정 없음'),
       row('진행률', h('span', {}, meter(t.progress), pct(t.progress))), row('남은 기간', t.progress >= 1 ? '완료' : t.end ? dday(num(t.end) - num(p.today)) : '-'), row('완료 기준', t.criteria || '-'), p.columns.map((c) => row(c, t.extra[c] ?? '-'))),
     h('footer', {}, link && h('a', { class: 'btn', href: `/projects/${p.id}#calendar` }, '프로젝트 일정 보기'), h('button', { class: 'btn', onclick: close }, '닫기'), onDone && h('button', { class: 'btn primary', onclick: () => { close(); editTask({ p, t, onDone }); } }, '편집'))));
 }
 function showTasks(title, list, sub, open) {
   dialog(title, (box, close) => box.append(h('h2', {}, `${title} · ${list.length}건`),
-    h('ul', { class: 'list day-list' }, list.map((t) => h('li', {}, h('button', { class: 'pick', onclick: () => { close(); open(t); } }, h('span', {}, h('span', { class: 'who-what' }, person(t.assignee), h('strong', {}, t.name)), h('span', { class: 'muted small' }, [sub(t), t.phase].filter(Boolean).join(' · '))), tag(label(t)))))),
+    h('ul', { class: 'list day-list' }, list.map((t) => h('li', {}, h('button', { class: 'pick', onclick: () => { close(); open(t); } }, h('span', {}, h('span', { class: 'who-what' }, person(t.assignee), h('strong', {}, t.name)), h('span', { class: 'muted small' }, [sub(t), t.phase].filter(Boolean).join(' · '))), tags(t))))),
     h('footer', {}, h('button', { class: 'btn', onclick: close }, '닫기'))));
 }

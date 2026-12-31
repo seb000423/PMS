@@ -159,7 +159,7 @@ td .meter { width: 120px; display: inline-block; vertical-align: middle; margin-
 
 .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .gantt { min-width: 980px; }
-.gantt .g { display: grid; grid-template-columns: minmax(220px, 1.5fr) 76px 100px 176px minmax(340px, 3fr); gap: 0 12px; align-items: center; min-height: 38px; border-top: 1px solid var(--line-soft); }
+.gantt .g { display: grid; grid-template-columns: minmax(270px, 1.7fr) 148px 172px minmax(340px, 3fr); gap: 0 12px; align-items: center; min-height: 38px; border-top: 1px solid var(--line-soft); }
 .gantt .g.head { color: var(--ink-3); font-size: 13px; border: 0; min-height: 28px; }
 .gantt .g.p { background: var(--soft); font-weight: 650; border-top: 1px solid var(--line); }
 .gantt .g.s { font-weight: 600; } .gantt .g > :first-child { padding: 7px 0 7px 8px; } .gantt .l3 > :first-child, .gantt .g.s > :first-child { padding-left: 26px; } .gantt .l4 > :first-child { padding-left: 44px; }
@@ -210,6 +210,9 @@ td .meter { width: 120px; display: inline-block; vertical-align: middle; margin-
 .dlg input:disabled { background: var(--soft); color: var(--ink-3); } .dlg footer .btn.danger:first-child { margin-right: auto; }
 .parts { display: grid; gap: 6px; max-height: 300px; overflow: auto; padding: 2px; } .parts > div { display: flex; gap: 8px; align-items: center; } .parts > .in { padding-left: 22px; } .parts input { flex: 1; min-width: 0; } .parts .count { flex: none; width: 40px; text-align: right; } .parts .gone input { text-decoration: line-through; }
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 20; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 8px; background: var(--ink); color: #fff; font-weight: 550; box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+
+.tags { display: inline-flex; flex-wrap: wrap; gap: 4px; } .btn.primary.danger-fill { background: var(--late); border-color: var(--late); }
+.gantt .person, .sub .person { min-width: 50px; text-align: center; }
 
 /* 업로드 창 */
 dialog { border: 0; border-radius: 8px; padding: 0; width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); color: inherit; box-shadow: 0 12px 40px rgb(0 0 0 / .18); }

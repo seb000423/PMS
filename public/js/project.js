@@ -1,4 +1,4 @@
-import { h, api, shell, failed, dialog, pct, tag, label, barClass, meter, num, dday, when, monthRow, tidy, scrollList, person, setEveryone } from './common.js';
+import { h, api, shell, failed, dialog, pct, tag, tags, inState, label, barClass, meter, num, dday, when, monthRow, tidy, scrollList, person, setEveryone } from './common.js';
 import { openUpload, changeList, changeText } from './upload.js';
 import { sCurve, donut } from './charts.js';
 import { calendarCard, showTask } from './calendar.js';
@@ -40,6 +40,7 @@ function kpi(name, value, unit, note, tone, isDate) {
 function detail(t) { showTask(t, p, { onDone: load }); }
 function taskName(t) { return h('button', { class: 'name', onclick: () => detail(t) }, t.name); }
 const addButton = () => h('button', { class: 'btn primary', onclick: () => addTask({ p, onDone: load }) }, '작업 추가');
+function whoTask(t) { return h('span', { class: 'who-what' }, person(t.assignee), taskName(t)); }
 function left(end) { return end ? dday(num(end) - num(p.today)) : '-'; }
 
 function overview() {
@@ -81,38 +82,38 @@ function taskBox(title, list, date, remain, none, tone, why = label) {
 /** 단계와 세부 작업을 한 표에 두어 열이 어긋나지 않게 한다. */
 function phaseTable(list, tasks) {
   const body = h('tbody', {}), extra = p.columns, base = 836, wide = base + extra.length * 110;
-  const cols = [17, 9, 22.5, 15.5, 9, 10, 17].map((w) => (w * base) / wide).concat(extra.map(() => 11000 / wide));
+  const cols = [26, 22.5, 15.5, 9, 10, 17].map((w) => (w * base) / wide).concat(extra.map(() => 11000 / wide));
   const period = (x) => (x.start && x.end ? `${x.start} ~ ${x.end}` : '-');
-  const row = (cls, first, who, x, st, last, more, props) => h('tr', { class: cls, ...props }, h('td', {}, first), h('td', {}, who), h('td', { class: 'nw' }, period(x)), h('td', { class: 'nw' }, meter(x.progress), pct(x.progress)),
-    h('td', {}, tag(st)), h('td', { class: 'nw' }, x.progress >= 1 ? '완료' : left(x.end)), h('td', {}, last), more);
+  const row = (cls, first, x, st, last, more, props) => h('tr', { class: cls, ...props }, h('td', {}, first), h('td', { class: 'nw' }, period(x)), h('td', { class: 'nw' }, meter(x.progress), pct(x.progress)),
+    h('td', {}, typeof st === 'string' ? tag(st) : st), h('td', { class: 'nw' }, x.progress >= 1 ? '완료' : left(x.end)), h('td', {}, last), more);
   const details = (f) => {
     const mine = tasks.filter((t) => t.phaseId === f.id), seen = new Set(), groups = p.phases.find((x) => x.id === f.id).groups;
     if (!mine.length) return [h('tr', { class: 'sub' }, h('td', { colspan: 7 + extra.length, class: 'muted' }, '등록된 작업 없음'))];
     return mine.flatMap((t) => {
       const g = t.groupId !== null && !seen.has(t.groupId) && groups.find((x) => x.id === t.groupId); if (g) seen.add(g.id);
-      const line = row(`sub ${t.groupId === null ? '' : 'in'}`, taskName(t), person(t.assignee), t, label(t), t.criteria || '-', extra.map((k) => h('td', {}, t.extra[k] ?? '-')));
+      const line = row(`sub ${t.groupId === null ? '' : 'in'}`, whoTask(t), t, tags(t), t.criteria || '-', extra.map((k) => h('td', {}, t.extra[k] ?? '-')));
       return g ? [h('tr', { class: 'sub grp' }, h('td', { colspan: 7 + extra.length }, g.name)), line] : [line];
     });
   };
   const draw = () => body.replaceChildren(...list.flatMap((f) => {
     const on = state.open.has(f.id);
     const flip = () => { state.open[on ? 'delete' : 'add'](f.id); draw(); body.querySelector(`[data-phase="${f.id}"]`).focus({ preventScroll: true }); };
-    return [row(`phase ${on ? 'on' : ''}`, h('button', { class: 'fold', 'data-phase': f.id, 'aria-expanded': String(on) }, `${f.no}. ${f.name}`), '', f, f.state, `${f.remaining} / ${f.total}건`, extra.map(() => h('td', {})), { onclick: flip }), ...(on ? details(f) : [])];
+    return [row(`phase ${on ? 'on' : ''}`, h('button', { class: 'fold', 'data-phase': f.id, 'aria-expanded': String(on) }, `${f.no}. ${f.name}`), f, f.state, `${f.remaining} / ${f.total}건`, extra.map(() => h('td', {})), { onclick: flip }), ...(on ? details(f) : [])];
   }));
   draw();
   return h('div', { class: 'scroll' }, h('table', { class: 'phases', style: { 'min-width': `${wide}px` } }, h('colgroup', {}, cols.map((w) => h('col', { style: { width: `${w}%` } }))),
-    h('thead', {}, h('tr', {}, ['단계 · 작업', '담당', '기간', '진행률', '상태', '남은 기간', '남은 작업 · 완료 기준', ...extra].map((t) => h('th', {}, t)))), body));
+    h('thead', {}, h('tr', {}, ['단계 / 담당 · 작업', '기간', '진행률', '상태', '남은 기간', '남은 작업 · 완료 기준', ...extra].map((t) => h('th', {}, t)))), body));
 }
 function taskTable(list, none) {
   if (!list.length) return h('p', { class: 'empty' }, none);
-  return h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['단계', '작업', '담당', '종료일', '상태', '남은 기간', '완료 기준', ...p.columns].map((t) => h('th', {}, t)))),
-    h('tbody', {}, list.map((t) => h('tr', {}, h('td', { class: 'nw' }, t.phase), h('td', {}, taskName(t), t.group && h('div', { class: 'muted small' }, t.group)), h('td', { class: 'nw' }, person(t.assignee)), h('td', { class: 'nw' }, t.end ?? '-'), h('td', {}, tag(label(t))),
+  return h('div', { class: 'scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['담당', '작업', '단계', '종료일', '상태', '남은 기간', '완료 기준', ...p.columns].map((t) => h('th', {}, t)))),
+    h('tbody', {}, list.map((t) => h('tr', {}, h('td', { class: 'nw' }, person(t.assignee)), h('td', {}, taskName(t), t.group && h('div', { class: 'muted small' }, t.group)), h('td', { class: 'nw' }, t.phase), h('td', { class: 'nw' }, t.end ?? '-'), h('td', {}, tags(t)),
       h('td', { class: 'nw' }, t.progress >= 1 ? '완료' : left(t.end)), h('td', {}, t.criteria || '-'), p.columns.map((c) => h('td', {}, t.extra[c] ?? '-')))))));
 }
 
 /** 간트와 캘린더가 같은 조건을 함께 쓴다. */
 function matched() {
-  return p.tasks.filter((t) => (!state.status || label(t) === state.status || t.state === state.status) && (!state.who || (t.assignee || '없음') === state.who) && `${t.name} ${t.group ?? ''}`.toLowerCase().includes(state.q));
+  return p.tasks.filter((t) => inState(t, state.status) && (!state.who || (t.assignee || '없음') === state.who) && `${t.name} ${t.group ?? ''}`.toLowerCase().includes(state.q));
 }
 function filters(draw) {
   const select = (name, key, options) => h('select', { 'aria-label': name, onchange: (e) => { state[key] = e.target.value; draw(); } }, h('option', { value: '' }, `${name} 전체`), options.map((o) => h('option', { value: o, selected: state[key] === o }, o)));
@@ -131,17 +132,17 @@ function schedule() {
     today >= from && today <= to && h('span', { class: 'now', style: { left: x(today) } }));
   const draw = () => {
     const on = matched();
-    const line = (cls, name, who, st, a, b, prog) => h('div', { class: `g ${cls}` }, h('span', {}, name), h('span', {}, who), h('span', {}, tag(st)), h('span', { class: 'small' }, a ? `${a} ~ ${b.slice(5)}` : '-'), lane(a, b, prog, st, a && `${name} ${a} ~ ${b}, ${pct(prog)}`));
+    const line = (cls, name, st, a, b, prog) => h('div', { class: `g ${cls}` }, h('span', {}, name), h('span', {}, tag(st)), h('span', { class: 'small' }, a ? `${a} ~ ${b.slice(5)}` : '-'), lane(a, b, prog, st, a && `${name} ${a} ~ ${b}, ${pct(prog)}`));
     const rows = p.phases.flatMap((f) => {
       const mine = on.filter((t) => t.phaseId === f.id); if (!mine.length) return [];
       const seen = new Set();
-      return [line('p', `${f.no}. ${f.name}`, '', f.state, f.start, f.end, f.progress), ...mine.flatMap((t) => {
+      return [line('p', `${f.no}. ${f.name}`, f.state, f.start, f.end, f.progress), ...mine.flatMap((t) => {
         const g = t.groupId !== null && !seen.has(t.groupId) && f.groups.find((k) => k.id === t.groupId); if (g) seen.add(g.id);
-        const row = h('div', { class: `g ${t.groupId === null ? 'l3' : 'l4'}` }, h('span', {}, taskName(t)), h('span', {}, person(t.assignee)), h('span', {}, tag(label(t))), h('span', { class: 'small' }, t.start && t.end ? `${t.start} ~ ${t.end.slice(5)}` : '-'), lane(t.end && t.start, t.end, t.progress, t.state, `${t.name} ${t.start} ~ ${t.end}, ${pct(t.progress)}`));
-        return g ? [line('s', g.name, '', g.state, g.start, g.end, g.progress), row] : [row];
+        const row = h('div', { class: `g ${t.groupId === null ? 'l3' : 'l4'}` }, whoTask(t), h('span', {}, tags(t)), h('span', { class: 'small' }, t.start && t.end ? `${t.start} ~ ${t.end.slice(5)}` : '-'), lane(t.end && t.start, t.end, t.progress, t.state, `${t.name} ${t.start} ~ ${t.end}, ${pct(t.progress)}`));
+        return g ? [line('s', g.name, g.state, g.start, g.end, g.progress), row] : [row];
       })];
     });
-    body.replaceChildren(rows.length ? h('div', { class: 'gantt' }, h('div', { class: 'g head' }, h('span', {}, '작업'), h('span', {}, '담당'), h('span', {}, '상태'), h('span', {}, '기간'), monthRow(from, to)), rows) : h('p', { class: 'empty' }, '조건에 맞는 작업이 없습니다.'));
+    body.replaceChildren(rows.length ? h('div', { class: 'gantt' }, h('div', { class: 'g head' }, h('span', {}, '담당 · 작업'), h('span', {}, '상태'), h('span', {}, '기간'), monthRow(from, to)), rows) : h('p', { class: 'empty' }, '조건에 맞는 작업이 없습니다.'));
   };
   draw();
   return h('section', { class: 'card' }, h('header', {}, filters(draw),
@@ -160,7 +161,7 @@ function people() {
   const phases = p.phases.map((f) => {
     const mine = list.filter((t) => t.phaseId === f.id), on = mine.filter((t) => t.days);
     const total = on.reduce((a, t) => a + t.days, 0), prog = total ? on.reduce((a, t) => a + t.done, 0) / total : 0;
-    return { id: f.id, no: f.no, name: f.name, total: mine.length, remaining: mine.filter((t) => t.progress < 1).length, progress: prog, start: on.map((t) => t.start).sort()[0], end: on.map((t) => t.end).sort().at(-1),
+    return { id: f.id, no: f.no, name: f.name, total: mine.length, remaining: mine.filter((t) => t.progress < 1).length, progress: prog, start: on.map((t) => t.start).sort()[0], end: on.map((t) => t.expected ?? t.end).sort().at(-1),
       state: prog >= 1 ? '완료' : mine.some((t) => t.overdue) ? '지연' : prog > 0 ? '진행 중' : '예정' };
   }).filter((f) => f.total);
   return [

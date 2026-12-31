@@ -62,12 +62,17 @@ export async function api(method, path, body, headers = {}) {
 export const pct = (n) => `${n > 0.99 && n < 1 ? 99 : n > 0 && n < 0.01 ? 1 : Math.round(n * 100)}%`;
 export const when = (ms) => new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', timeStyle: 'short' }).format(ms);
 export const num = (iso) => Date.parse(iso) / 864e5;
-export const dday = (n) => (n > 0 ? `D-${n}` : n === 0 ? 'D-DAY' : `${-n}일 지남`);
+export const dday = (n) => (!Number.isFinite(n) ? '일정 없음' : n > 0 ? `D-${n}` : n === 0 ? 'D-DAY' : `${-n}일 지남`);
 const TAG = { 완료: 'done', '진행 중': 'run', 정상: 'run', 지연: 'late', 반려: 'late', '입력 확인': 'late', 주의: 'warn', '승인 요청': 'warn' };
 export const tag = (s) => h('span', { class: `tag ${TAG[s] ?? ''}` }, s);
 export const barClass = (s) => ({ 완료: 'done', '진행 중': 'run', 지연: 'late' }[s] ?? 'todo');
 /** 진행 중인 작업은 엑셀에서 고른 말(승인 요청, 반려)을 그대로 보여준다. */
 export const label = (t) => (t.state === '진행 중' && t.input ? t.input : t.state);
+/** 일정 상태와 승인 상태를 함께 보여준다. 늦어진 승인 요청은 배지가 두 개다. */
+const asked = (t) => t.state !== '완료' && ['승인 요청', '반려'].includes(t.input);
+export const tags = (t) => h('span', { class: 'tags' }, (asked(t) && t.state !== '진행 중' ? [t.state, t.input] : [label(t)]).map(tag));
+/** 상태 조건. 승인 요청과 반려는 늦었거나 일정이 없어도 찾는다. */
+export const inState = (t, s) => !s || t.state === s || (['승인 요청', '반려'].includes(s) && asked(t) && t.input === s);
 export const meter = (v, plan) => h('span', { class: 'meter' }, h('i', { style: { width: `${v * 100}%` } }), plan !== undefined && h('b', { style: { left: `calc(${plan * 100}% - 1px)` } }));
 
 /** 달력 눈금. from~to는 1970년부터의 일수 */

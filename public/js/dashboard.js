@@ -1,16 +1,18 @@
 import { h, api, shell, failed, pct, tag, num, dday, tidy, scrollList, setEveryone, person } from './common.js';
 import { openUpload } from './upload.js';
+import { showTask } from './calendar.js';
 
 const { main } = await shell({ current: 'dashboard' });
 const ORDER = ['지연', '주의', '정상', '시작 전', '완료'];
 let filter = null, query = '';
-try {
+await load();
+async function load() { try {
   const { projects, everyone } = await api('GET', '/api/projects');
   setEveryone(everyone);
   projects.forEach(tidy);
   projects.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.daysLeft - b.daysLeft);
   render(projects);
-} catch (e) { failed(main, e); }
+} catch (e) { failed(main, e); } }
 
 function render(all) {
   const add = () => openUpload({ onDone: ({ id }) => { location.href = `/projects/${id}`; } });
@@ -20,7 +22,7 @@ function render(all) {
     h('div', { class: 'top' },
       h('div', {}, h('h1', {}, '전체 현황'), h('p', { class: 'sub' }, all.length ? `프로젝트 ${all.length}개` : '등록된 프로젝트 없음')),
       h('div', { class: 'actions' },
-        all.length > 0 && h('input', { type: 'search', placeholder: '프로젝트 찾기', 'aria-label': '프로젝트 찾기', oninput: (e) => { query = e.target.value.trim().toLowerCase(); draw(); } }),
+        all.length > 0 && h('input', { type: 'search', placeholder: '프로젝트 찾기', 'aria-label': '프로젝트 찾기', value: query, oninput: (e) => { query = e.target.value.trim().toLowerCase(); draw(); } }),
         h('a', { class: 'btn', href: '/api/template' }, '엑셀 양식'), h('button', { class: 'btn primary', onclick: add }, '새 프로젝트'))));
   if (!all.length) {
     main.append(h('section', { class: 'card empty' }, h('h2', {}, '등록된 프로젝트 없음'),
@@ -69,9 +71,9 @@ function projectCard(p) {
 function attention(all) {
   const tasks = all.flatMap((p) => p.tasks.map((t) => ({ ...t, p, left: num(t.end) - num(p.today) })));
   const box = (title, list, side, none) => h('section', { class: 'card taskbox' }, h('header', {}, h('h2', {}, title), h('span', { class: 'muted' }, `${list.length}건`)),
-    list.length ? scrollList('ul', { class: 'list', tabindex: list.length > 5 ? 0 : null, 'aria-label': title }, list.map((t) => h('li', {}, h('div', { class: 'r' }, h('a', { href: `/projects/${t.p.id}#schedule` }, t.name), h('span', {}, side(t))), h('div', { class: 'muted small meta' }, person(t.assignee), h('span', { class: 'one' }, [t.p.name, t.phase].filter(Boolean).join(' · ')))))) : h('p', { class: 'empty' }, none));
+    list.length ? scrollList('ul', { class: 'list', tabindex: list.length > 5 ? 0 : null, 'aria-label': title }, list.map((t) => h('li', {}, h('div', { class: 'r' }, h('span', { class: 'who-what' }, person(t.assignee), h('button', { class: 'name one', title: t.name, onclick: () => showTask(t, t.p, { link: true, onDone: load }) }, t.name)), h('span', {}, side(t))), h('div', { class: 'muted small one' }, [t.p.name, t.phase].filter(Boolean).join(' · '))))) : h('p', { class: 'empty' }, none));
   return h('div', { class: 'three' },
     box('지연 작업', tasks.filter((t) => t.state === '지연').sort((a, b) => b.overdue - a.overdue || b.late - a.late), (t) => badge(t.overdue ? `${t.late}일 지남` : '시작 지연'), '지연 작업 없음'),
-    box('승인 대기', tasks.filter((t) => t.input === '승인 요청' && t.state !== '완료').sort((a, b) => a.left - b.left), (t) => due(t.left), '승인 대기 없음'),
+    box('승인 대기', tasks.filter((t) => t.input === '승인 요청' && t.state !== '완료').sort((a, b) => (a.left || 1e6) - (b.left || 1e6)), (t) => due(t.left), '승인 대기 없음'),
     box('마감 임박', tasks.filter((t) => t.progress < 1 && t.left >= 0 && t.left <= 7).sort((a, b) => a.left - b.left), (t) => due(t.left), '마감 임박 없음'));
 }
