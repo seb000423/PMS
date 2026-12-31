@@ -75,9 +75,15 @@ export const tag = (s) => h('span', { class: `tag ${TAG[s] ?? ''}` }, s);
 export const barClass = (s) => ({ 완료: 'done', '진행 중': 'run', 지연: 'late' }[s] ?? 'todo');
 /** 진행 중인 작업은 엑셀에서 고른 말(승인 요청, 반려)을 그대로 보여준다. */
 export const label = (t) => (t.state === '진행 중' && t.input ? t.input : t.state);
-/** 일정 상태와 승인 상태를 함께 보여준다. 늦어진 승인 요청은 배지가 두 개다. */
+/** 일정 상태와 승인 상태를 함께 보여준다. 늦어진 승인 요청은 한 배지에 둘 다 적는다. */
 const asked = (t) => t.state !== '완료' && ['승인 요청', '반려'].includes(t.input);
-export const tags = (t) => h('span', { class: 'tags' }, (asked(t) && t.state !== '진행 중' ? [t.state, t.input] : [label(t)]).map(tag));
+export const tags = (t) => (asked(t) && t.state !== '진행 중' ? h('span', { class: `tag ${TAG[t.state] ?? 'warn'}` }, `${t.state} · ${t.input}`) : tag(label(t)));
+/** 누가 무엇을 해야 하는지 고를 때 쓰는 목록. 전체 현황과 종합 현황이 같은 기준을 쓴다. */
+export function risks(p) {
+  const open = p.tasks.filter((t) => t.state !== '완료'), late = open.filter((t) => t.state === '지연').sort((a, b) => b.late - a.late);
+  return { late, days: Math.max(0, ...late.filter((t) => t.overdue).map((t) => t.late)), waiting: open.filter((t) => t.input === '승인 요청'), nobody: open.filter((t) => !t.assignee), gap: Math.round(p.actual * 100) - Math.round(p.plan * 100) };
+}
+export const gapText = (n) => (n ? `${n > 0 ? '+' : '-'}${Math.abs(n)}%p` : '0%p');
 /** 상태 조건. 승인 요청과 반려는 늦었거나 일정이 없어도 찾는다. */
 export const inState = (t, s) => !s || t.state === s || (['승인 요청', '반려'].includes(s) && asked(t) && t.input === s);
 export const meter = (v, plan) => h('span', { class: 'meter' }, h('i', { style: { width: `${v * 100}%` } }), plan !== undefined && h('b', { style: { left: `calc(${plan * 100}% - 1px)` } }));

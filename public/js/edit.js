@@ -13,6 +13,17 @@ function work(p) {
 }
 const label = (text, el) => h('label', {}, text, el);
 const input = (value, props = {}) => { const el = h('input', props); el.value = value ?? ''; return el; };
+/** 어느 PC에서나 YYYY-MM-DD로 보이는 날짜 칸. 직접 적거나 달력에서 고른다. */
+function dateInput(value, props = {}) {
+  const el = input(value, { ...props, inputmode: 'numeric', maxlength: 10, placeholder: 'YYYY-MM-DD', pattern: '\\d{4}-\\d{2}-\\d{2}', title: 'YYYY-MM-DD', class: 'ymd' });
+  const pick = h('input', { type: 'date', tabindex: -1, 'aria-hidden': 'true', onchange: () => { el.value = pick.value; el.dispatchEvent(new Event('change')); } });
+  const open = h('button', { type: 'button', 'aria-label': '달력에서 고르기', onclick: () => { if (el.disabled) return; pick.value = el.value; pick.showPicker?.(); } }, h('svg', { viewBox: '0 0 20 20', width: 16, height: 16, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5, 'aria-hidden': 'true' }, h('path', { d: 'M3 5h14v12H3zM3 9h14M7 3v4M13 3v4' })));
+  // 20261231처럼 적어도 받는다. 없는 날짜는 저장할 때 알려준다.
+  el.addEventListener('change', () => { const m = el.value.trim().match(/^(\d{4})\D?(\d{1,2})\D+(\d{1,2})\D*$|^(\d{4})(\d{2})(\d{2})$/); if (m) el.value = [m[1] ?? m[4], (m[2] ?? m[5]).padStart(2, '0'), (m[3] ?? m[6]).padStart(2, '0')].join('-'); el.setCustomValidity(!el.value || isDate(el.value) ? '' : '날짜를 YYYY-MM-DD로 적어 주세요.'); });
+  el.box = h('span', { class: 'date-box' }, el, pick, open);
+  return el;
+}
+const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(num(v)) && iso(num(v)) === v;
 const options = (list, now) => list.map(([v, text]) => h('option', { value: v, selected: v === now }, text));
 
 async function save(p, edits, onDone) {
@@ -57,7 +68,7 @@ function taskFields(p, t) {
     name: input(t?.name, { required: true, maxlength: 200 }),
     assignee: input(t?.assignee, { maxlength: 40, list: 'people-list', placeholder: '이름을 고르거나 새로 적기', autocomplete: 'off' }),
     status: h('select', {}), duration: input(t ? t.duration : 1, { type: 'number', min: 1, max: 999, required: true }),
-    start: input(t?.start, { type: 'date' }), end: input(t?.end, { type: 'date' }),
+    start: dateInput(t?.start), end: dateInput(t?.end),
     actual: input(t?.actual, { type: 'number', min: 1, max: 999 }), criteria: h('textarea', { maxlength: 500, rows: 2 }), output: input(t?.output, { maxlength: 100 }),
   };
   f.criteria.value = t?.criteria ?? '';
@@ -70,12 +81,12 @@ function taskFields(p, t) {
     if (!ok.some((s) => s.name === now)) f.status.value = ok[0].name;
   };
   const mode = () => { f.start.disabled = auto.checked; f.start.required = fixed.checked; if (auto.checked) f.start.value = t?.autoStart ? t.start ?? '' : ''; f.end.disabled = !f.start.value; ends(); };
-  const ends = () => { f.end.disabled = !f.start.value; f.end.min = f.start.value; f.end.value = f.start.value && f.duration.value > 0 ? iso(cal.end(num(f.start.value), Number(f.duration.value))) : ''; };
+  const ends = () => { f.end.disabled = !f.start.value; f.end.min = f.start.value; f.end.value = isDate(f.start.value) && f.duration.value > 0 ? iso(cal.end(num(f.start.value), Number(f.duration.value))) : ''; };
   f.criteria.addEventListener('input', status); f.status.addEventListener('change', () => { wanted = f.status.value; }); auto.addEventListener('change', mode); fixed.addEventListener('change', mode);
   f.start.addEventListener('change', ends); f.duration.addEventListener('input', ends);
   const note = h('p', { class: 'muted small', role: 'status', hidden: true });
   f.end.addEventListener('change', () => {
-    if (!f.start.value || !(f.end.value >= f.start.value)) return;
+    if (!isDate(f.start.value) || !isDate(f.end.value) || f.end.value < f.start.value) return;
     f.duration.value = cal.count(num(f.start.value), num(f.end.value));
     const real = iso(cal.end(num(f.start.value), Number(f.duration.value)));
     note.hidden = real === f.end.value; note.textContent = `주말과 휴일을 빼면 종료일은 ${real}입니다.`;
@@ -90,7 +101,7 @@ function taskFields(p, t) {
       h('div', { class: 'pair' }, label('담당자', f.assignee), label('상태', f.status)), h('datalist', { id: 'people-list' }, names.map((n) => h('option', { value: n }))),
       label('작업 내용', f.name),
       h('fieldset', {}, h('legend', {}, '일정'), h('div', { class: 'radios' }, h('label', {}, auto, '앞 작업이 끝나면 자동으로 시작'), h('label', {}, fixed, '시작일 직접 지정')),
-        h('div', { class: 'triple' }, label('시작일', f.start), label('작업기간 (일)', f.duration), label('종료일', f.end)), note),
+        h('div', { class: 'triple' }, label('시작일', f.start.box), label('작업기간 (일)', f.duration), label('종료일', f.end.box)), note),
       h('div', { class: 'pair' }, label('실제 걸린 기간 (일)', f.actual), label('산출물', f.output)), label('완료 기준', f.criteria), extra.map(([c, el]) => label(c, el))],
     /** 프로젝트를 바꿔 다시 그릴 때 적던 내용을 옮긴다. */
     keep: () => ({ v: Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value])), wanted, fixed: fixed.checked, extra: extra.map(([c, el]) => [c, el.value]) }),
@@ -162,7 +173,7 @@ export function addTask({ p, all, onDone }) {
 /** 프로젝트 이름과 날짜, 단계와 기능 그룹의 이름을 고친다. */
 export function editProject({ p, onDone, onRemove }) {
   shellForm('프로젝트 편집', ({ ok }) => {
-    const name = input(bare(p.name), { required: true, maxlength: 100 }), start = input(p.start, { type: 'date', required: true }), deadline = input(p.deadline, { type: 'date', required: true });
+    const name = input(bare(p.name), { required: true, maxlength: 100 }), start = dateInput(p.start, { required: true }), deadline = dateInput(p.deadline, { required: true });
     const parts = p.phases.filter((f) => f.row).flatMap((f) => [{ ...f, top: true }, ...f.groups.map((g) => ({ ...g, of: f.row }))]).map((x) => ({ ...x, el: input(x.name, { required: true, maxlength: 100, 'aria-label': `${x.top ? '단계' : '기능 그룹'} 이름` }), gone: false }));
     const lines = parts.map((x) => {
       const line = h('div', { class: x.top ? '' : 'in' }, x.el, h('span', { class: 'muted small count' }, `${x.total}건`));
@@ -172,12 +183,13 @@ export function editProject({ p, onDone, onRemove }) {
     });
     // 단계를 지우면 그 안의 작업도 지워진다. 몇 건인지 버튼에 적고 한 번 더 묻는다.
     let sure = false;
+    const list = h('div', { class: 'parts' }, lines), clear = h('button', { class: 'btn small', type: 'button', 'aria-pressed': 'false', onclick: () => { const on = list.classList.toggle('removing'); clear.setAttribute('aria-pressed', String(on)); clear.textContent = on ? '선택 끝내기' : '삭제할 항목 선택'; } }, '삭제할 항목 선택');
     const warn = h('p', { class: 'error', role: 'alert', hidden: true }), lost = () => parts.filter((x) => x.gone && !(x.of && parts.find((y) => y.row === x.of).gone)).reduce((a, x) => a + x.total, 0);
-    const count = () => { const n = lost(); sure = false; warn.hidden = true; ok.textContent = n ? `저장 (작업 ${n}건 삭제)` : '저장'; ok.classList.remove('danger-fill'); };
+    const count = () => { const n = lost(); sure = false; warn.hidden = true; ok.textContent = '저장'; if (n) { warn.hidden = false; warn.textContent = `작업 ${n}건이 함께 삭제됩니다.`; } ok.classList.remove('danger-fill'); };
     return {
       left: onRemove && h('button', { class: 'btn danger', type: 'button', onclick: (e) => { e.target.closest('dialog').close(); onRemove(); } }, '프로젝트 삭제'),
-      body: [label('프로젝트명', name), h('div', { class: 'pair' }, label('시작일', start), label('마감일', deadline)),
-        h('fieldset', {}, h('legend', {}, '단계와 기능 그룹'), h('div', { class: 'parts' }, lines)), warn],
+      body: [label('프로젝트명', name), h('div', { class: 'pair' }, label('시작일', start.box), label('마감일', deadline.box)),
+        h('fieldset', {}, h('legend', {}, '단계와 기능 그룹'), list, clear), warn],
       submit: () => {
         const project = {}, edits = {};
         if (name.value !== bare(p.name)) project.name = name.value;
@@ -188,7 +200,7 @@ export function editProject({ p, onDone, onRemove }) {
         if (names.length) edits.names = names; if (remove.length) edits.remove = remove;
         if (lost() && !sure) {
           sure = true; warn.hidden = false; warn.textContent = `삭제한 단계의 작업 ${lost()}건이 함께 지워집니다. 계속하려면 한 번 더 눌러 주세요.`;
-          ok.textContent = `작업 ${lost()}건 삭제하고 저장`; ok.classList.add('danger-fill'); return false;
+          ok.textContent = '삭제 확인'; ok.classList.add('danger-fill'); return false;
         }
         return Object.keys(edits).length ? save(p, edits, onDone) : toast('바뀐 내용이 없습니다.');
       },

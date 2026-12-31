@@ -114,7 +114,7 @@ td .meter { width: 120px; display: inline-block; vertical-align: middle; margin-
 .project i.done { background: var(--done); } .project i.run { background: var(--run); } .project i.late { background: var(--late); } .project i.todo { background: #cfcfcb; } .project i.warn { background: var(--warn); }
 .project .key i { width: 11px; height: 11px; }
 .project .arrow { margin-left: auto; flex: none; color: var(--ink-3); } .project:hover .arrow { color: var(--ink); transform: translateX(2px); } .arrow { transition: transform .12s; }
-.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin: 4px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.facts { background: var(--soft); border-radius: 6px; padding: 12px 14px !important; border-top: 0 !important; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin: 4px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
 .facts dt { font-size: 12px; color: var(--ink-3); } .facts dd { margin: 1px 0 0; font-weight: 550; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-height: 22px; }
 .months { position: relative; height: 20px; } .months span { position: absolute; white-space: nowrap; padding-left: 4px; border-left: 1px solid var(--line); }
 .now { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--accent); pointer-events: none; }
@@ -223,6 +223,15 @@ td .meter { width: 120px; display: inline-block; vertical-align: middle; margin-
 .toast button { margin-left: 14px; padding: 0; border: 0; background: none; color: #fff; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .linkish.plain-link { color: inherit; } .btn.small { min-height: 28px; padding: 0 10px; } .day-hit, .day-panel, .side .menu { display: none; }
 .day-panel h3 { display: flex; justify-content: space-between; font-size: 14px; } .day-due { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+
+/* 개입할 것부터 보이는 지표 */
+.risks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--line); gap: 1px; }
+.risks > * { position: relative; z-index: 1; display: grid; padding: 7px 10px 8px; border: 0; background: var(--card); text-align: left; font: inherit; } .risks > div { z-index: auto; } .risks span { font-size: 12px; color: var(--ink-3); } .risks b { font-size: 17px; font-weight: 650; letter-spacing: -.02em; white-space: nowrap; } .risks .bad b, .bad { color: var(--late); } .risks button { cursor: pointer; } .risks button:hover { background: var(--soft); }
+.project .rate { display: flex; gap: 6px; align-items: baseline; margin-bottom: -4px; }
+.load-bar .warn, .sq.warn { background: var(--warn); } .load-row.all { font-weight: 600; } .load-row.nobody { border-top-color: var(--line); } .load-row.all + .load-row { border-top: 1px solid var(--line); } .load-row.nobody .person { border-color: var(--late); color: var(--late); }
+.people button.warn:not([aria-pressed=true]) { border-color: var(--late); color: var(--late); }
+.parts .btn { display: none; } .parts.removing .btn { display: inline-flex; } fieldset > .btn.small { margin-top: 8px; justify-self: start; width: fit-content; }
+.date-box { position: relative; display: block; } .date-box .ymd { width: 100%; padding-right: 36px; } .date-box [type=date] { position: absolute; right: 0; bottom: 0; width: 34px; height: 100%; min-height: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; } .date-box button { position: absolute; right: 2px; top: 2px; bottom: 2px; width: 34px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--ink-3); cursor: pointer; } .ymd:disabled ~ button { opacity: .4; cursor: default; }
 
 /* 업로드 창 */
 dialog { border: 0; border-radius: 8px; padding: 0; width: min(620px, calc(100vw - 32px)); max-height: calc(100vh - 48px); color: inherit; box-shadow: 0 12px 40px rgb(0 0 0 / .18); }

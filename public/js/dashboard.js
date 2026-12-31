@@ -1,4 +1,4 @@
-import { h, api, shell, failed, pct, tag, num, dday, tidy, scrollList, setEveryone, person } from './common.js';
+import { h, api, shell, failed, pct, tag, num, dday, tidy, scrollList, setEveryone, person, risks, gapText } from './common.js';
 import { openUpload } from './upload.js';
 import { showTask, showTasks } from './calendar.js';
 
@@ -10,7 +10,7 @@ async function load() { try {
   const { projects, everyone } = await api('GET', '/api/projects');
   setEveryone(everyone);
   projects.forEach(tidy);
-  projects.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.daysLeft - b.daysLeft);
+  projects.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || risks(b).days - risks(a).days || b.slip - a.slip || risks(a).gap - risks(b).gap || a.daysLeft - b.daysLeft);
   render(projects);
 } catch (e) { failed(main, e); } }
 
@@ -51,16 +51,22 @@ function render(all) {
 function badge(text) { return h('span', { class: 'badge' }, text); }
 function due(n) { return n < 0 ? badge(dday(n)) : dday(n); }
 function projectCard(p) {
-  const c = p.counts, now = p.phases.find((f) => f.progress < 1 && f.start);
+  const r = risks(p), c = p.counts, now = p.phases.find((f) => f.progress < 1 && f.start);
   const parts = [['완료', 'done', c['완료']], ['진행 중', 'run', c['진행 중']], ['지연', 'late', c['지연']], ['예정', 'todo', c['예정']], ['확인 필요', 'warn', c['입력 확인'] + c['일정 없음']]].filter(([, k, n]) => n || (k !== 'warn' && k !== 'late'));
   const days = num(p.deadline) - num(p.start) + 1, passed = Math.min(days, Math.max(0, num(p.today) - num(p.start) + 1));
+  const sign = (name, value, bad, list, title) => h(list?.length ? 'button' : 'div', { class: bad ? 'bad' : '', onclick: list?.length ? () => showTasks(title, list, (t) => t.phase, (t) => showTask(t, p, { link: true, onDone: load })) : null }, h('span', {}, name), h('b', {}, value));
   const cell = (name, ...value) => h('div', {}, h('dt', {}, name), h('dd', {}, value));
   const note = p.reasons.length ? p.reasons.join(' · ') : p.status === '완료' ? '전체 작업 완료' : now ? `${now.name} 단계` : '일정 없음';
   return h('article', { class: 'card project' },
     h('div', { class: 'title' }, h('h2', {}, h('a', { href: `/projects/${p.id}` }, p.name)), tag(p.status),
       h('svg', { class: 'arrow', viewBox: '0 0 20 20', width: 18, height: 18, 'aria-hidden': 'true' }, h('path', { d: 'M4 10h12M11 5l5 5-5 5', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))),
     h('p', { class: 'muted small' }, note),
-    h('p', { class: 'big' }, h('strong', {}, pct(p.actual)), h('span', { class: 'muted' }, `계획 ${pct(p.plan)}`)),
+    h('div', { class: 'risks' },
+      sign('계획 대비', gapText(r.gap), r.gap < 0),
+      sign('최대 지연', r.days ? `${r.days}일` : '없음', r.days, r.late, `${p.name} · 지연`),
+      sign('승인 대기', `${r.waiting.length}건`, false, r.waiting, `${p.name} · 승인 대기`),
+      sign('미지정', `${r.nobody.length}건`, false, r.nobody, `${p.name} · 담당자 미지정`)),
+    h('p', { class: 'rate' }, '진행률 ', h('b', {}, pct(p.actual)), h('span', { class: 'muted' }, `계획 ${pct(p.plan)}`)),
     h('div', { class: 'stackbar', role: 'img', 'aria-label': parts.map(([n, , v]) => `${n} ${v}건`).join(', ') }, parts.filter(([, , n]) => n).map(([, k, n]) => h('i', { class: k, style: { flex: `${n} 0 0` } }))),
     h('div', { class: 'key' }, parts.map(([n, k, v]) => h('button', { disabled: !v, 'aria-label': `${p.name} ${n} 작업 ${v}건 보기`, onclick: () => showTasks(`${p.name} · ${n}`, p.tasks.filter((t) => (n === '확인 필요' ? ['입력 확인', '일정 없음'].includes(t.state) : t.state === n)), (t) => t.phase, (t) => showTask(t, p, { link: true, onDone: load })) }, h('i', { class: k }), `${n} ${v}`))),
     h('dl', { class: 'facts' },
