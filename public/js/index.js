@@ -6,7 +6,7 @@ async function intro() {
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, video = $('.stage video');
   // 휴대폰과 데이터 절약 모드에서는 움직이는 배경 대신 정지 화면만 쓴다.
   const moving = !calm && innerWidth > 820 && !navigator.connection?.saveData;
-  if (moving) { video.src = '/assets/login-bg.mp4'; video.play().catch(() => {}); }
+  if (moving) { video.src = `/assets/login-bg.${video.canPlayType('video/webm; codecs="vp9"') ? 'webm' : 'mp4'}`; video.play().catch(() => {}); }
   let seen = false; try { seen = Boolean(sessionStorage.intro); sessionStorage.intro = '1'; } catch { /* 저장을 막아 둔 브라우저 */ }
   if (seen || calm) return to('ready');
   // 모두 4초. 선이 두 번 지나간 뒤 열리고, 영상이 늦으면 그동안 첫 장면 그림이 보인다.

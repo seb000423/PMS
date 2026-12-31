@@ -276,7 +276,7 @@ dialog.wide { width: min(1280px, calc(100vw - 32px)); } .wide .plot { height: mi
   table.tasks tr { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; } .tasks td { order: 2; flex: 0 0 calc(33% - 6px); } .tasks td:first-child, .tasks td:nth-child(2), .tasks td:nth-child(5) { order: 1; flex: none; } .tasks td:nth-child(2) { flex: 1 1 0; min-width: 0; } .tasks td:nth-child(2)::before, .tasks td:nth-child(5)::before { display: none !important; } .tasks td:nth-child(n+7) { order: 3; flex: 1 1 100%; }
   .gantt-scroll { max-height: none; overflow: visible; margin: 0; padding: 0; } .gantt { min-width: 0; } .gantt .g { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; padding: 8px 0; } .gantt .g.head, .gantt .g .due, .gantt .g .wk { display: none; } .gantt .g > :first-child, .gantt .l3 > :first-child, .gantt .g.s > :first-child { position: static; padding: 0; } .gantt .l4 > :first-child { padding: 0 0 0 12px; } .gantt .g.p { margin: 0 -8px; padding: 8px; } .gantt .g > .when { grid-column: 1; color: var(--ink-3); } .gantt .l4 > .when { padding-left: 12px; } .gantt .lane { grid-column: 1 / -1; min-height: 14px; background: #f3f3f1; border-radius: 3px; margin-top: 2px; } .gantt .bar { height: 8px; margin-top: -4px; }
   .filters { width: 100%; } .filters input { flex: 1 1 100%; } .filters select { flex: 1; } .gantt-tools .key { display: none; }
-  .login { justify-items: center; padding: 24px 16px; }
+  .login { grid-template-columns: minmax(0, 1fr); justify-items: center; padding: 24px 16px; } .stage video { object-position: 68% 50%; }
 }
 @media (max-width: 480px) { .triple { grid-template-columns: 1fr 1fr; } .donut { grid-template-columns: 1fr; } .compare { grid-template-columns: 1fr; } }
 .range > span { white-space: nowrap; }
