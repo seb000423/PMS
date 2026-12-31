@@ -11,13 +11,21 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
   const text = (d) => `${key(d) % 12 + 1}월 ${day(d)}일 (${WEEK[dow(d)]})`;
   state.month ??= key(Math.max(start, Math.min(today, end)));
   const title = h('h2', { 'aria-live': 'polite' }), body = h('div', { class: 'cal' }), none = h('div', { class: 'cal-none' }), panel = h('div', { class: 'day-panel' }), legend = h('div', { class: 'key' }, colors ? '' : [['done', '완료'], ['run', '진행 중'], ['late', '지연'], ['todo', '예정']].map(([c, t]) => h('span', {}, h('i', { class: `ev-key ${c}` }), t)));
+  const board = state.people === 'board', span = state.people === 'two' ? 2 : 1, weekly = () => byPerson && state.view === 'people';
+  const who = () => byPerson().filter((n) => !state.who || n === (state.who === '없음' ? '' : state.who));
+  const step = (n) => { if (weekly()) { state.monday = n ? state.monday + n * span * 7 : today - (dow(today) + 6) % 7; draw(); } else move(n ? state.month + n : key(today)); };
   const move = (n) => { state.month = n; draw(); };
   function draw() {
     const m = state.month, first = Date.UTC(Math.floor(m / 12), m % 12, 1) / 864e5, last = Date.UTC(Math.floor(m / 12), m % 12 + 1, 1) / 864e5 - 1;
-    const on = tasks(), dated = on.filter((t) => t.start && t.end).map((t) => ({ t, a: num(t.start), b: num(t.end) })).sort((x, y) => x.a - y.a || y.b - x.b || (colors ? x.t.p.id - y.t.p.id : 0));
+    const on = tasks(), dated = on.filter((t) => t.start && t.end).map((t) => ({ t, a: num(t.start), b: num(t.end) })).sort((x, y) => x.a - y.a || (colors ? x.t.p.id - y.t.p.id : 0) || y.b - x.b);
     title.textContent = `${Math.floor(m / 12)}년 ${m % 12 + 1}월`;
     panel.hidden = byPerson && state.view === 'people';
-    if (panel.hidden) { peopleView(first, last, dated); return rest(on); }
+    if (panel.hidden) {
+      state.monday ??= Math.max(start, Math.min(today, end)) - (dow(Math.max(start, Math.min(today, end))) + 6) % 7;
+      const a = state.monday, b = a + span * 7 - 1;
+      title.textContent = board ? `${text(today)} 기준` : `${key(a) % 12 + 1}월 ${day(a)}일 ~ ${key(b) === key(a) ? '' : `${key(b) % 12 + 1}월 `}${day(b)}일`;
+      (board ? boardView : peopleView)(dated); return rest(on);
+    }
     body.className = `cal ${colors ? 'by-pj' : ''}`;
     const weeks = [];
     for (let sun = first - dow(first); sun <= last; sun += 7) weeks.push(week(sun, m, dated.filter((x) => x.a <= sun + 6 && x.b >= sun)));
@@ -37,27 +45,50 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
     none.replaceChildren(...(!on.length && !note?.() ? [h('p', { class: 'muted' }, '조건에 맞는 작업이 없습니다.')] : list.length ? [h('button', { class: 'linkish', onclick: () => showTasks('일정 없는 작업', list, sub, open) }, `일정 없는 작업 ${list.length}건`)] : []), ...(note?.() ? [h('span', { class: 'muted' }, note())] : []));
     if (colors) legend.replaceChildren(...projects().map((p) => h('span', {}, h('i', { class: 'pj-key', style: { '--p': colors.get(p.id) } }), p.name)), ...[['late', '지연'], ['todo', '예정'], ['done', '완료']].map(([c, t]) => h('span', {}, h('i', { class: `pj-key ${c}` }), t)));
   }
-  /** 담당자마다 한 줄씩, 한 달을 가로로 펼쳐 여러 사람의 일을 동시에 본다. */
-  function peopleView(first, last, dated) {
-    const count = last - first + 1, days = Array.from({ length: count }, (_, i) => first + i), cols = { 'grid-template-columns': `var(--who) repeat(${count}, minmax(28px, 1fr))` };
-    const names = byPerson().filter((n) => !state.who || n === (state.who === '없음' ? '' : state.who));
-    const shade = (rows) => days.map((d, i) => h('div', { class: `pday ${dow(d) % 6 === 0 || off.has(d) ? 'rest' : ''} ${d === today ? 'today' : ''}`, style: { 'grid-column': i + 2, 'grid-row': `1 / ${rows + 2}` } }));
+  /** 담당자마다 한 줄씩, 고른 주를 넓게 펼쳐 작업 이름이 잘리지 않게 보여준다. 주말은 좁게 둔다. */
+  function peopleView(dated) {
+    const first = state.monday, last = first + span * 7 - 1, days = Array.from({ length: span * 7 }, (_, i) => first + i), rest = (d) => dow(d) % 6 === 0 || off.has(d);
+    const cols = { 'grid-template-columns': `var(--who) ${days.map((d) => (dow(d) % 6 === 0 ? 'minmax(0, .4fr)' : 'minmax(0, 1fr)')).join(' ')}` };
     const line = (name) => {
       const ends = [], mine = dated.filter((x) => (x.t.assignee || '') === name && x.a <= last && x.b >= first);
       const put = mine.map((x) => { let i = ends.findIndex((e) => e < x.a); if (i < 0) i = ends.length; ends[i] = x.b; return { ...x, i }; });
-      const rows = Math.max(1, ends.length);
-      return h('div', { class: 'pline', style: { ...cols, 'grid-template-rows': `repeat(${rows}, 26px) 6px` } }, shade(rows),
-        h('div', { class: 'pname', style: { 'grid-row': `1 / ${rows + 2}` } }, person(name), h('span', { class: 'muted small' }, `${mine.length}건`)),
-        put.map((x) => bar(x, first, last, 2, x.i + 1, false)));
+      const rows = Math.max(1, ends.length), all = { 'grid-row': `1 / ${rows + 1}` };
+      return h('div', { class: `pline ${mine.length ? '' : 'idle'}`, style: cols }, days.map((d, i) => h('div', { class: `pday ${rest(d) ? 'rest' : ''} ${d === today ? 'today' : ''}`, style: { 'grid-column': i + 2, ...all } })),
+        h('div', { class: 'pname', style: all }, person(name), h('span', { class: 'muted small' }, mine.length ? `${mine.length}건` : '작업 없음')),
+        once(put, first).map((x) => withDates(x, first, last, 2, x.i + 1)));
     };
-    body.className = `cal people-cal ${colors ? 'by-pj' : ''}`;
-    body.replaceChildren(h('div', { class: 'phead', style: cols }, h('span', {}, '담당자'), days.map((d) => h('span', { class: `${dow(d) === 0 || off.has(d) ? 'off' : ''} ${d === today ? 'today' : ''}`, title: [text(d), off.get(d)].filter(Boolean).join(' ') }, h('b', {}, String(day(d))), WEEK[dow(d)]))), ...names.map(line));
+    body.className = 'cal people-cal by-pj';
+    body.replaceChildren(h('div', { class: 'phead', style: cols }, h('span', {}, '담당자'), days.map((d) => h('span', { class: `${dow(d) === 0 || off.has(d) ? 'off' : ''} ${d === today ? 'today' : ''}`, title: [text(d), off.get(d)].filter(Boolean).join(' ') }, h('b', {}, String(day(d))), ` ${WEEK[dow(d)]}`, d === today && h('strong', {}, '오늘')))), ...who().map(line));
   }
-  function bar({ t, a, b, thin }, from, to, col, row, who) {
+  /** 바로 위 막대와 프로젝트와 시작 칸이 같으면 프로젝트 이름을 다시 적지 않는다. 지연은 글자로도 알려야 하므로 그대로 둔다. */
+  function once(put, from) {
+    const at = (x) => Math.max(x.a, from);
+    return put.map((x) => ({ ...x, cont: Boolean(colors) && x.t.state !== '지연' && put.some((y) => y.i === x.i - 1 && !y.thin && at(y) === at(x) && y.t.p.id === x.t.p.id) }));
+  }
+  /** 기간을 글자로도 적은 막대. 날짜 칸이 없는 화면에서 쓴다. */
+  function withDates(x, ...at) {
+    const md = (d) => `${key(d) % 12 + 1}/${day(d)}`, el = bar(x, ...at, false);
+    el.append(h('small', { class: 'when' }, x.a === x.b ? md(x.a) : `${md(x.a)} ~ ${md(x.b)}`)); return el;
+  }
+  /** 담당자마다 지연, 이번 주, 다음 주, 이후로 나눠 목록으로 보여준다. */
+  function boardView(dated) {
+    const mon = today - (dow(today) + 6) % 7, kinds = [['지연', (x) => x.t.state === '지연'], ['이번 주', (x) => x.a <= mon + 6 && x.b >= mon], ['다음 주', (x) => x.a <= mon + 13 && x.b >= mon + 7], ['이후', (x) => x.a > mon + 13], ...(dated.some((x) => x.b < mon && x.t.state !== '지연') ? [['지난 작업', () => true]] : [])];
+    const cols = { 'grid-template-columns': `var(--who) repeat(${kinds.length}, minmax(0, 1fr))` }, MAX = 4;
+    const line = (name) => {
+      const mine = dated.filter((x) => (x.t.assignee || '') === name), cells = kinds.map(() => []);
+      for (const x of mine) cells[kinds.findIndex(([, is]) => is(x))]?.push(x);
+      return h('div', { class: 'pline', style: cols }, h('div', { class: 'pname' }, person(name), h('span', { class: 'muted small' }, `${mine.length}건`)),
+        cells.map((list, i) => h('div', { class: `pcell ${list.length ? '' : 'none'}`, 'data-label': kinds[i][0] }, list.slice(0, MAX).map((x) => { const el = withDates(x, x.a, x.b, 1, 'auto'); el.style.gridColumn = '1'; return el; }),
+          list.length > MAX && h('button', { class: 'ev-more', onclick: () => showTasks(`${name || '미지정'} ${kinds[i][0]}`, list.map((x) => x.t), sub, open) }, `+${list.length - MAX}건`))));
+    };
+    body.className = 'cal people-cal by-pj board';
+    body.replaceChildren(h('div', { class: 'phead', style: cols }, h('span', {}, '담당자'), kinds.map(([k]) => h('span', { class: k === '지연' ? 'off' : '' }, k))), ...who().map(line));
+  }
+  function bar({ t, a, b, thin, cont }, from, to, col, row, who) {
     const x = Math.max(a, from), y = Math.min(b, to);
-    return h('button', { class: `ev ${barClass(t.state)} ${a < from ? 'more-l' : ''} ${b > to ? 'more-r' : ''} ${thin ? 'thin' : ''}`, title: [t.assignee || '담당자 미지정', t.name, sub(t), `${t.start} ~ ${t.end}`].filter(Boolean).join(' · '), 'aria-label': `${t.assignee || '담당자 미지정'}, ${t.name}, ${[sub(t), label(t)].filter(Boolean).join(', ')}, ${text(a)}부터 ${text(b)}까지`,
+    return h('button', { class: `ev ${barClass(t.state)} ${a < from ? 'more-l' : ''} ${b > to ? 'more-r' : ''} ${thin ? 'thin' : ''} ${cont ? 'cont' : ''}`, title: [t.assignee || '담당자 미지정', t.name, sub(t), `${t.start} ~ ${t.end}`].filter(Boolean).join(' · '), 'aria-label': `${t.assignee || '담당자 미지정'}, ${t.name}, ${[sub(t), label(t)].filter(Boolean).join(', ')}, ${text(a)}부터 ${text(b)}까지`,
       style: { 'grid-column': `${x - from + col} / ${y - from + col + 1}`, 'grid-row': row, ...(colors && { '--pj': colors.get(t.p.id) }) }, onclick: () => open(t) },
-      !thin && [who && !solo && person(t.assignee), h('span', { class: 'what' }, t.name), sub(t) && h('small', {}, colors && ['지연', '완료'].includes(t.state) ? `${t.state} · ${sub(t)}` : sub(t))]);
+      !thin && [who && !solo && person(t.assignee), h('span', { class: 'what' }, t.name), !cont && sub(t) && h('small', {}, colors && ['지연', '완료'].includes(t.state) ? `${t.state} · ${sub(t)}` : sub(t))]);
   }
   function dueTag(d) {
     const here = dues().filter((x) => x.at === d);
@@ -70,9 +101,9 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
     // 여러 주 이어지는 작업은 첫 주, 달의 첫 주, 오늘이 있는 주에만 이름을 적고 나머지는 가는 선으로 잇는다.
     const named = key(sun) !== m || day(sun) === 1 || (today >= sun && today <= sun + 6);
     const ends = [];
-    const put = list.map((x) => { let i = ends.findIndex((e) => e < x.a); if (i < 0) i = ends.length; ends[i] = x.b; return { ...x, i, thin: colors && x.a < sun && !named }; });
+    const put = once(list.map((x) => { let i = ends.findIndex((e) => e < x.a); if (i < 0) i = ends.length; ends[i] = x.b; return { ...x, i, thin: colors && x.a < sun && !named }; }), sun);
     const days = [0, 1, 2, 3, 4, 5, 6].map((i) => sun + i), rows = Math.min(ends.length, lanes);
-    const tall = (i) => (!colors ? 24 : put.some((x) => x.i === i && !x.thin) ? 48 : 13);
+    const tall = (i) => (!colors ? 24 : put.some((x) => x.i === i && !x.thin && !x.cont) ? 48 : put.some((x) => x.i === i && x.cont) ? 29 : 13);
     return h('div', { class: 'week', style: { 'grid-template-rows': `30px ${Array.from({ length: Math.max(rows, 1) }, (_, i) => `${tall(i)}px`).join(' ')} minmax(${ends.length > lanes ? 24 : 10}px, 1fr)` } },
       days.map((d, i) => h('div', { class: `day ${key(d) === m ? '' : 'out'} ${i === 0 || i === 6 || off.has(d) ? 'rest' : ''} ${colors && d === today ? 'today' : ''}`, style: { 'grid-column': i + 1 } })),
       days.map((d, i) => h('div', { class: `date ${key(d) === m ? '' : 'out'} ${i === 0 || off.has(d) ? 'off' : ''} ${d === today ? 'today' : ''}`, style: { 'grid-column': i + 1 } },
@@ -96,7 +127,7 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
   draw();
   return h('section', { class: 'card' },
     h('header', { class: 'cal-top' }, h('div', { class: 'cal-nav' }, title,
-      h('button', { class: 'btn', 'aria-label': '이전 달', onclick: () => move(state.month - 1) }, '‹'), h('button', { class: 'btn', onclick: () => move(key(today)) }, '오늘'), h('button', { class: 'btn', 'aria-label': '다음 달', onclick: () => move(state.month + 1) }, '›')),
+      h('button', { class: 'btn', 'aria-label': '이전', onclick: () => step(-1) }, '‹'), h('button', { class: 'btn', onclick: () => step(0) }, '오늘'), h('button', { class: 'btn', 'aria-label': '다음', onclick: () => step(1) }, '›')),
       h('div', { class: 'cal-tools' }, byPerson && modes(), filters(draw), add && h('button', { class: 'btn primary', onclick: add }, '작업 추가'))),
     body, panel, h('div', { class: 'cal-foot' }, legend, none));
 }
