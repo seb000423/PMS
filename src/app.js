@@ -7,7 +7,7 @@ import { editGantt } from './edit.js';
 import { XlsxError } from './xlsx.js';
 import { compute, diff } from './schedule.js';
 import { today } from './dates.js';
-import { PART, MAX_ATTACH, MAX_PER_TASK, kindOf, taskKeys, movedKeys, driveUrl } from './files.js';
+import { PART, MAX_ATTACH, MAX_PER_TASK, kindOf, taskKeys, movedKeys, driveUrl, LINK_KINDS } from './files.js';
 
 const TEMPLATE = new URL('../template/gantt-template.xlsx', import.meta.url);
 const MAX_FILE = 4 * 1024 * 1024; // Vercel 함수가 받을 수 있는 크기(4.5MB)보다 작게
@@ -82,7 +82,7 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
     const used = new Set(keys), lost = files.filter((f) => !used.has(f.task_key));
     return { ...r, tasks: r.tasks.map((t, i) => ({ ...t, files: show(by.get(keys[i]) ?? []) })), lostFiles: show(lost).map((f, i) => ({ ...f, task: JSON.parse(lost[i].task_key.replace(/#\d+$/, ''))[2] })) };
   };
-  const FILES = 'SELECT id, project_id, task_key, filename, size, url, user_id, user_name AS "user", at FROM attachments WHERE ready';
+  const FILES = 'SELECT id, project_id, task_key, filename, size, url, kind, user_id, user_name AS "user", at FROM attachments WHERE ready';
   /** 이름이나 단계가 바뀐 작업의 파일을 따라 옮긴다. */
   const relink = async (t, pid, before, after) => {
     if (!(await t.get('SELECT 1 AS x FROM attachments WHERE project_id = $1 LIMIT 1', pid))) return;
@@ -259,8 +259,9 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
       const b = await json(req), p = await project(id), key = placeOf(p, b), url = driveUrl(b.url), name = String(b.name ?? '').replace(/[\x00-\x1f]/g, ' ').trim().slice(0, 150);
       if (!url) throw new HttpError(400, '구글 드라이브에서 복사한 링크를 붙여넣어 주세요.');
       if (!name) throw new HttpError(400, '이름을 입력해 주세요.');
+      if (!LINK_KINDS.includes(b.kind)) throw new HttpError(400, '파일 종류를 골라 주세요.');
       await room(p.id, key);
-      const { id: aid } = await db.get('INSERT INTO attachments (project_id,task_key,filename,size,user_id,user_name,at,url,ready) VALUES ($1,$2,$3,0,$4,$5,$6,$7,TRUE) RETURNING id', p.id, key, name, user.id, user.name, Date.now(), url);
+      const { id: aid } = await db.get('INSERT INTO attachments (project_id,task_key,filename,size,user_id,user_name,at,url,kind,ready) VALUES ($1,$2,$3,0,$4,$5,$6,$7,$8,TRUE) RETURNING id', p.id, key, name, user.id, user.name, Date.now(), url, b.kind);
       return send(201, { id: aid });
     }],
     ['PUT', '/api/attachments/:id/part', async ({ req, query, id, user }) => {

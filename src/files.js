@@ -35,3 +35,5 @@ export function driveUrl(text) {
   let u; try { u = new URL(String(text ?? '').trim()); } catch { return null; }
   return u.protocol === 'https:' && ['drive.google.com', 'docs.google.com'].includes(u.hostname) && !u.port && !u.username && !u.password && u.pathname.length > 1 && u.href.length <= 1000 ? u.href : null;
 }
+/** 링크 옆에 표시할 파일 종류. 드라이브 주소만으로는 확장자를 알 수 없어 첨부할 때 함께 받는다. public/js/files.js와 같게 둔다. */
+export const LINK_KINDS = ['PDF', 'DOCX', 'DOC', 'XLSX', 'XLS', 'PPTX', 'PPT', 'HWP', 'HWPX', 'PNG', 'JPG', 'ZIP', 'DWG', 'MP4', '구글 문서', '구글 시트', '구글 슬라이드', '폴더', '파일'];

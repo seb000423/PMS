@@ -251,11 +251,12 @@ test('첨부한 산출물은 작업 이름과 순서가 바뀌거나 엑셀을 �
   assert.deepEqual(where(await now()), [`${one.name}:요구사항 (최종).pdf`]);
   assert.deepEqual(where((await call(m1, 'GET', '/api/projects')).data.projects[0]), where(await now()));
   // 드라이브 링크: 구글 주소만 받고, 파일과 함께 보인다. 확인한 뒤 지운다.
-  const link = (b, sid = m1, v = p.version) => call(sid, 'POST', `${path}/links`, { version: v, task: one.id, name: '설계서', ...b }), good = 'https://docs.google.com/document/d/abc/edit';
+  const link = (b, sid = m1, v = p.version) => call(sid, 'POST', `${path}/links`, { version: v, task: one.id, name: '설계서', kind: 'DOCX', ...b }), good = 'https://docs.google.com/document/d/abc/edit';
   for (const url of ['', 'javascript:alert(1)', 'http://drive.google.com/file/d/a', 'https://drive.google.com.evil.com/a', 'https://a@drive.google.com/a', 'https://example.com/a']) assert.equal((await link({ url })).status, 400, url);
   assert.deepEqual([(await link({ url: good, name: ' ' })).status, (await link({ url: good }, null)).status, (await link({ url: good }, m1, p.version + 9)).status], [400, 401, 409]);
+  assert.equal((await link({ url: good, kind: 'EXE' })).status, 400);
   const l = await link({ url: good }); assert.equal(l.status, 201);
-  assert.deepEqual((await now()).tasks[1].files.map((f) => [f.filename, f.url]), [['요구사항 (최종).pdf', null], ['설계서', good]]);
+  assert.deepEqual((await now()).tasks[1].files.map((f) => [f.filename, f.url, f.kind]), [['요구사항 (최종).pdf', null, null], ['설계서', good, 'DOCX']]);
   assert.deepEqual([(await call(m1, 'GET', `/api/attachments/${l.data.id}`)).status, (await call(m2, 'DELETE', `/api/attachments/${l.data.id}`)).status, (await call(m1, 'DELETE', `/api/attachments/${l.data.id}`)).status], [404, 403, 200]);
   // 이름 바꾸기, 되돌리기
   assert.equal((await call(m1, 'PATCH', path, { version: p.version, edits: { tasks: [{ row: one.row, name: '새 이름' }] } })).status, 200);

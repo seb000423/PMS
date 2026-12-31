@@ -20,6 +20,7 @@ const SCHEMA = `
     task_key TEXT NOT NULL, filename TEXT NOT NULL, size INTEGER NOT NULL, user_id INTEGER NOT NULL, user_name TEXT NOT NULL,
     at DOUBLE PRECISION NOT NULL, ready BOOLEAN NOT NULL DEFAULT FALSE);
   ALTER TABLE attachments ADD COLUMN IF NOT EXISTS url TEXT;
+  ALTER TABLE attachments ADD COLUMN IF NOT EXISTS kind TEXT;
   CREATE TABLE IF NOT EXISTS attachment_parts (
     attachment_id INTEGER NOT NULL REFERENCES attachments(id) ON DELETE CASCADE, n INTEGER NOT NULL, data BYTEA NOT NULL, PRIMARY KEY (attachment_id, n));
   CREATE INDEX IF NOT EXISTS attachments_project ON attachments (project_id);
