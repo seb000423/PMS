@@ -7,7 +7,7 @@ export function sCurve(p) {
   const draw = () => {
     const W = box.clientWidth, H = box.clientHeight;
     if (!W) return;
-    const L = 40, R = 14, T = 22, B = 26;
+    const L = 46, R = 14, T = 22, B = 26;
     const x = (d) => L + ((d - from) / (to - from || 1)) * (W - L - R), y = (v) => T + (1 - v) * (H - T - B);
     const path = (list, k) => list.map((c, i) => `${i ? 'L' : 'M'}${x(c.d).toFixed(1)} ${y(c[k]).toFixed(1)}`).join('');
     const act = pts.filter((c) => c.actual !== null), last = act.at(-1);
@@ -23,7 +23,8 @@ export function sCurve(p) {
     svg.append(cross);
     const tip = h('div', { class: 'tip', hidden: true });
     svg.addEventListener('pointermove', (e) => {
-      const at = from + ((e.offsetX - L) / (W - L - R)) * (to - from);
+      const r = svg.getBoundingClientRect(), px = ((e.clientX - r.left) / r.width) * W; // 화면 배율과 무관한 위치
+      const at = from + ((px - L) / (W - L - R)) * (to - from);
       const c = pts.reduce((a, b) => (Math.abs(b.d - at) < Math.abs(a.d - at) ? b : a));
       cross.setAttribute('x1', x(c.d)); cross.setAttribute('x2', x(c.d)); cross.setAttribute('visibility', 'visible');
       tip.replaceChildren(h('div', {}, c.date), h('div', {}, `계획 ${pct(c.plan)}`), c.actual !== null ? h('div', {}, `실제 ${pct(c.actual)}`) : '');
