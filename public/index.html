@@ -5,10 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>로그인 · ONE PMS</title>
 <link rel="preload" href="/assets/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/login-bg.jpg" as="image">
 <link rel="stylesheet" href="/app.css">
 <script type="module" src="/js/index.js"></script>
 </head>
-<body>
+<body class="landing wait">
+<div class="stage" aria-hidden="true"><video muted loop playsinline preload="auto" poster="/assets/login-bg.jpg" tabindex="-1"></video></div>
+<div class="intro" role="status" aria-label="불러오는 중"><img src="/assets/logo.png" alt="" width="252" height="26"><i></i></div>
 <main class="login">
   <section class="login-form">
     <img src="/assets/logo.png" alt="ONE AUTOMATION" width="252" height="26">
@@ -23,6 +26,5 @@
       <button class="btn primary" id="submit">로그인</button>
     </form>
   </section>
-  <div class="login-art" aria-hidden="true"></div>
 </main></body>
 </html>
