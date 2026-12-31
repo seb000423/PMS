@@ -11,9 +11,9 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
   const text = (d) => `${key(d) % 12 + 1}월 ${day(d)}일 (${WEEK[dow(d)]})`;
   state.month ??= key(Math.max(start, Math.min(today, end)));
   const title = h('h2', { 'aria-live': 'polite' }), body = h('div', { class: 'cal' }), none = h('div', { class: 'cal-none' }), panel = h('div', { class: 'day-panel' }), legend = h('div', { class: 'key' }, colors ? '' : [['done', '완료'], ['run', '진행 중'], ['late', '지연'], ['todo', '예정']].map(([c, t]) => h('span', {}, h('i', { class: `ev-key ${c}` }), t)));
-  const board = state.people === 'board', span = state.people === 'two' ? 2 : 1, weekly = () => byPerson && state.view === 'people';
+  const weekly = () => byPerson && state.view === 'people', listed = () => state.people === 'board';
   const who = () => byPerson().filter((n) => !state.who || n === (state.who === '없음' ? '' : state.who));
-  const step = (n) => { if (weekly()) { state.monday = n ? state.monday + n * span * 7 : today - (dow(today) + 6) % 7; draw(); } else move(n ? state.month + n : key(today)); };
+  const step = (n) => { if (weekly()) { state.monday = n ? state.monday + n * 7 : today - (dow(today) + 6) % 7; draw(); } else move(n ? state.month + n : key(today)); };
   const move = (n) => { state.month = n; draw(); };
   function draw() {
     const m = state.month, first = Date.UTC(Math.floor(m / 12), m % 12, 1) / 864e5, last = Date.UTC(Math.floor(m / 12), m % 12 + 1, 1) / 864e5 - 1;
@@ -22,9 +22,9 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
     panel.hidden = byPerson && state.view === 'people';
     if (panel.hidden) {
       state.monday ??= Math.max(start, Math.min(today, end)) - (dow(Math.max(start, Math.min(today, end))) + 6) % 7;
-      const a = state.monday, b = a + span * 7 - 1;
-      title.textContent = board ? `${text(today)} 기준` : `${key(a) % 12 + 1}월 ${day(a)}일 ~ ${key(b) === key(a) ? '' : `${key(b) % 12 + 1}월 `}${day(b)}일`;
-      (board ? boardView : peopleView)(dated); return rest(on);
+      const a = state.monday, b = a + 6;
+      title.textContent = listed() ? `${text(today)} 기준` : `${key(a) % 12 + 1}월 ${day(a)}일 ~ ${key(b) === key(a) ? '' : `${key(b) % 12 + 1}월 `}${day(b)}일`;
+      (listed() ? boardView : peopleView)(dated); return rest(on);
     }
     body.className = `cal ${colors ? 'by-pj' : ''}`;
     const weeks = [];
@@ -47,7 +47,7 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
   }
   /** 담당자마다 한 줄씩, 고른 주를 넓게 펼쳐 작업 이름이 잘리지 않게 보여준다. 주말은 좁게 둔다. */
   function peopleView(dated) {
-    const first = state.monday, last = first + span * 7 - 1, days = Array.from({ length: span * 7 }, (_, i) => first + i), rest = (d) => dow(d) % 6 === 0 || off.has(d);
+    const first = state.monday, last = first + 6, days = Array.from({ length: 7 }, (_, i) => first + i), rest = (d) => dow(d) % 6 === 0 || off.has(d);
     const cols = { 'grid-template-columns': `var(--who) ${days.map((d) => (dow(d) % 6 === 0 ? 'minmax(0, .4fr)' : 'minmax(0, 1fr)')).join(' ')}` };
     const line = (name) => {
       const ends = [], mine = dated.filter((x) => (x.t.assignee || '') === name && x.a <= last && x.b >= first);
@@ -120,9 +120,10 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
       }));
   }
   function modes() {
-    const box = h('div', { class: 'seg', role: 'group', 'aria-label': '보기 방식' });
-    const paint = () => box.replaceChildren(...[['month', '프로젝트 일정'], ['people', '담당자 일정']].map(([k, name]) => h('button', { 'aria-pressed': String((state.view ?? 'month') === k), onclick: () => { state.view = k; paint(); draw(); } }, name)));
-    paint(); return box;
+    const paint = () => { kind.hidden = !weekly(); box.replaceChildren(...pick([['month', '프로젝트 일정'], ['people', '담당자 일정']], state.view ?? 'month', (k) => { state.view = k; })); kind.replaceChildren(...pick([['week', '한 주'], ['board', '할 일 목록']], state.people, (k) => { state.people = k; try { localStorage.setItem('people-view', k); } catch { /* 저장이 막혀 있으면 이번에만 바꾼다 */ } })); };
+    const pick = (list, on, set) => list.map(([k, name]) => h('button', { 'aria-pressed': String(on === k), onclick: () => { set(k); paint(); draw(); } }, name));
+    const box = h('div', { class: 'seg', role: 'group', 'aria-label': '보기 방식' }), kind = h('div', { class: 'seg', role: 'group', 'aria-label': '담당자 일정 보기 방식' });
+    paint(); return [kind, box];
   }
   draw();
   return h('section', { class: 'card' },
