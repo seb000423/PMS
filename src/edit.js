@@ -178,7 +178,7 @@ const days = (v, label) => { const n = Number(v); if (!Number.isInteger(n) || n 
 const date = (v, label) => { const n = /^\d{4}-\d{2}-\d{2}$/.test(v ?? '') ? parseDate(v) : null; if (!n || n < 36526 || n > 73050) throw new XlsxError(`${label}을 날짜로 적어 주세요.`); return n; };
 
 /**
- * edits: { project?: { name, start, deadline }, tasks?: [{ row, ...값 }], names?: [{ row, name }], remove?: [row],
+ * edits: { project?: { name, start, deadline }, tasks?: [{ row, ...값, to?: { phase, newPhase?, group, newGroup? } }], names?: [{ row, name }], remove?: [row],
  *          add?: [{ phase: row | null, newPhase?, group: row | null, newGroup?, ...값 }] }
  * row는 모두 편집하기 전 엑셀의 행 번호다.
  */
@@ -259,9 +259,8 @@ export function editGantt(buffer, edits, options) {
     if (v.deadline !== undefined) put('deadline', to);
   }
   for (const v of list('names')) rename(target(v.row, 1, 2), v.name);
-  for (const v of list('tasks')) { const row = target(v.row, 3, 4); fill(row, v, row.model); }
-
-  for (const v of list('add')) {
+  /** 고른 단계나 기능 그룹의 끝에 빈 작업 줄을 만든다. */
+  const place = (v) => {
     const sample = (...levels) => { for (const l of levels) { const r = g.rows.find((x) => x.model?.level === l && !x.fresh && (l < 3 || g.formula(x, cols['종료일']))); if (r) return r; } throw new XlsxError(CALC); };
     const make = (source, after, level) => { const row = copy(source, after); row.model = { level }; row.fresh = true; g.set(row, cols['구분'], level); return row; };
     let phase = v.newPhase ? null : target(v.phase, 1), group = null, after;
@@ -273,6 +272,29 @@ export function editGantt(buffer, edits, options) {
     for (const n of ['소요 기간', '완료 기준', '항목']) g.set(row, cols[n], null);
     for (const e of layout.extras) g.set(row, e.col, null);
     for (const n of ['시작일', '종료일', '진행률']) auto(row, n);
+    return row;
+  };
+  /** 작업을 다른 단계로 옮긴다. 직접 적은 값은 그대로 가져가고, 자동 계산 칸은 새 자리의 수식을 쓴다. */
+  const move = (row, to) => {
+    const next = place(to), typed = [...['작업 내용', '담당', '상태', '작업기간', '소요 기간', '시작일', '종료일', '진행률', '완료 기준', '산출물'].map((n) => cols[n]), ...layout.extras.map((e) => e.col)];
+    for (const col of typed.filter(Boolean)) {
+      const from = row.cells.find((c) => c.col === letters(col));
+      if (from && /<f[\s>/]/.test(from.body)) continue;
+      if (!from?.body && [cols['시작일'], cols['종료일'], cols['진행률']].includes(col)) continue;
+      const c = g.cell(next, col), type = /\bt="[^"]*"/.exec(from?.attr ?? '')?.[0];
+      c.attr = c.attr.replace(/\s?\b(?:t|cm|vm)="[^"]*"/g, '') + (type ? ` ${type}` : ''); c.body = from?.body ?? '';
+    }
+    next.model = { ...row.model, level: next.model.level }; next.orig = row.orig;
+    drop(row);
+    return next;
+  };
+  for (const v of list('tasks')) {
+    let row = target(v.row, 3, 4);
+    if (v.to) row = move(row, v.to);
+    fill(row, v, row.model);
+  }
+  for (const v of list('add')) {
+    const row = place(v);
     fill(row, { output: '', assignee: '', status: model.statuses[0][0], criteria: '', start: null, ...v, name: v.name ?? '', duration: v.duration ?? 1 });
   }
   for (const n of list('remove')) {

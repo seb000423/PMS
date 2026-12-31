@@ -86,12 +86,31 @@ function taskFields(p, t) {
   };
 }
 
+/** 단계와 기능 그룹을 고르는 칸. t가 있으면 지금 자리가 골라져 있다. */
+function placeField(p, t) {
+  const phases = p.phases.filter((f) => f.row), at = t && phases.findLast((f) => f.row < t.row), group = t?.group && at?.groups.findLast((g) => g.row < t.row);
+  const first = at ? `${at.row}${group ? `/${group.row}` : ''}` : t ? '' : undefined;
+  const list = [...(first === '' ? [['', '단계 없음']] : []), ...phases.flatMap((f) => [[`${f.row}`, f.name], ...f.groups.map((g) => [`${f.row}/${g.row}`, `${f.name} > ${g.name}`]), [`${f.row}/new`, `${f.name} > 새 기능 그룹`]]), ['new', '새 단계 만들기']];
+  const where = h('select', {}, options(list, first)), fresh = input('', { maxlength: 100 }), named = h('label', { hidden: true }, h('span', {}, '이름'), fresh);
+  where.addEventListener('change', () => { const on = where.value.endsWith('new'); named.hidden = !on; fresh.required = on; named.firstChild.textContent = where.value === 'new' ? '새 단계 이름' : '새 기능 그룹 이름'; if (on) fresh.focus(); });
+  return {
+    el: h('div', { class: 'stack' }, label('단계', where), named),
+    /** 자리가 그대로면 null */
+    value() {
+      if (where.value === first) return null;
+      const [phase, group] = where.value.split('/');
+      if (phase === 'new') return { phase: null, newPhase: fresh.value };
+      return { phase: Number(phase), ...(group === 'new' ? { newGroup: fresh.value } : group ? { group: Number(group) } : {}) };
+    },
+  };
+}
+
 export function editTask({ p, t, onDone }) {
   shellForm('작업 편집', () => {
-    const form = taskFields(p, t);
+    const form = taskFields(p, t), place = placeField(p, t);
     return {
-      body: [h('p', { class: 'muted small' }, [p.name, t.phase, t.group].filter(Boolean).join(' · ')), form.body],
-      submit: () => { const v = form.values(); return Object.keys(v).length ? save(p, { tasks: [{ row: t.row, ...v }] }, onDone) : toast('바뀐 내용이 없습니다.'); },
+      body: [h('p', { class: 'muted small' }, p.name), place.el, form.body],
+      submit: () => { const v = form.values(), to = place.value(); if (to) v.to = to; return Object.keys(v).length ? save(p, { tasks: [{ row: t.row, ...v }] }, onDone) : toast('바뀐 내용이 없습니다.'); },
       left: h('button', { class: 'btn danger', type: 'button', onclick: (e) => { e.target.closest('dialog').close(); confirm('작업 삭제', `"${t.name}" 작업을 삭제합니다. 업데이트 이력에서 이전 엑셀은 계속 받을 수 있습니다.`, '삭제', () => save(p, { remove: [t.row] }, onDone)); } }, '삭제'),
     };
   });
@@ -99,21 +118,16 @@ export function editTask({ p, t, onDone }) {
 
 export function addTask({ p, all, onDone }) {
   shellForm('작업 추가', () => {
-    let now = p ?? all[0], form, where, fresh, freshGroup;
+    let now = p ?? all[0], form, place;
     const area = h('div', { class: 'stack' });
     const draw = () => {
-      form = taskFields(now);
-      where = h('select', {}, now.phases.filter((f) => f.row).flatMap((f) => [h('option', { value: `${f.row}` }, f.name), ...f.groups.map((g) => h('option', { value: `${f.row}/${g.row}` }, `${f.name} > ${g.name}`)), h('option', { value: `${f.row}/new` }, `${f.name} > 새 기능 그룹`)]), h('option', { value: 'new' }, '새 단계 만들기'));
-      fresh = input('', { maxlength: 100 }); const named = h('label', { hidden: true }, h('span', {}, '이름'), fresh);
-      where.addEventListener('change', () => { const on = where.value.endsWith('new'); named.hidden = !on; fresh.required = on; named.firstChild.textContent = where.value === 'new' ? '새 단계 이름' : '새 기능 그룹 이름'; if (on) fresh.focus(); });
+      form = taskFields(now); place = placeField(now);
       const pick = !p && all.length > 1 && h('select', { onchange: (e) => { now = all.find((x) => String(x.id) === e.target.value); draw(); } }, options(all.map((x) => [String(x.id), x.name]), String(now.id)));
-      area.replaceChildren(...[pick && label('프로젝트', pick), h('div', { class: 'stack' }, label('위치', where), named), ...form.body.flat()].filter(Boolean));
+      area.replaceChildren(...[pick && label('프로젝트', pick), place.el, ...form.body.flat()].filter(Boolean));
     };
     draw();
     return { body: area, submit: () => {
-      const [phase, group] = where.value.split('/'), v = form.values();
-      if (phase === 'new') Object.assign(v, { phase: null, newPhase: fresh.value }); else { v.phase = Number(phase); if (group === 'new') v.newGroup = fresh.value; else if (group) v.group = Number(group); }
-      return save(now, { add: [v] }, onDone);
+      return save(now, { add: [{ ...form.values(), ...place.value() }] }, onDone);
     } };
   });
 }

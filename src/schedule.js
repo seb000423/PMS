@@ -166,10 +166,7 @@ export function diff(before, after) {
   for (const [k, label] of [['name', '프로젝트명'], ['start', '시작일'], ['deadline', '마감일']])
     if (before[k] !== after[k]) project.push({ label, from: k === 'name' ? before[k] : toIso(before[k]), to: k === 'name' ? after[k] : toIso(after[k]) });
   const changed = renamed;
-  for (const [key, r] of b) {
-    const o = a.get(key);
-    if (!o) continue;
-    const fields = [];
+  const compare = (key, o, r, fields = []) => {
     const cmp = (label, x, y, unit = '') => { if (x !== y) fields.push({ label, from: x ? x + unit : '비어 있음', to: y ? y + unit : '비어 있음' }); };
     cmp('상태', o.status, r.status);
     cmp('담당', o.assignee, r.assignee);
@@ -182,9 +179,9 @@ export function diff(before, after) {
     cmp('산출물', o.output, r.output);
     for (const c of new Set([...(before.columns ?? []), ...(after.columns ?? [])])) cmp(c, o.extra?.[c], r.extra?.[c]);
     if (fields.length) changed.push({ key, fields });
-  }
-  const added = [...b.keys()].filter((k) => !a.has(k));
-  const removed = [...a.keys()].filter((k) => !b.has(k));
+  };
+  for (const [key, r] of b) if (a.has(key)) compare(key, a.get(key), r);
+  let added = [...b.keys()].filter((k) => !a.has(k)), removed = [...a.keys()].filter((k) => !b.has(k));
   const columns = {
     added: (after.columns ?? []).filter((c) => !(before.columns ?? []).includes(c)),
     removed: (before.columns ?? []).filter((c) => !(after.columns ?? []).includes(c)),
@@ -193,6 +190,14 @@ export function diff(before, after) {
   const common = (x, y) => JSON.stringify([...x.keys()].filter((k) => y.has(k)));
   const shape = (m) => JSON.stringify(m.rows.map((r) => [r.level, r.name]));
   const order = common(a, b) !== common(b, a) || (!added.length && !removed.length && shape(before) !== shape(after));
+  // 이름이 같은 작업이 한 곳에서 빠지고 다른 곳에 생겼으면 옮긴 것으로 본다.
+  const at = (key) => key.split(' > ').slice(0, -1).join(' > ') || '없음';
+  for (const from of [...removed]) {
+    const o = a.get(from), to = added.filter((k) => b.get(k).name === o.name);
+    if (to.length !== 1 || removed.filter((k) => a.get(k).name === o.name).length !== 1 || at(from) === at(to[0])) continue;
+    compare(o.name, o, b.get(to[0]), [{ label: '단계', from: at(from), to: at(to[0]) }]);
+    removed = removed.filter((k) => k !== from); added = added.filter((k) => k !== to[0]);
+  }
   const settings = JSON.stringify([before.statuses, before.holidays, before.people, before.baseDate]) !== JSON.stringify([after.statuses, after.holidays, after.people, after.baseDate]);
   return { project, changed, added, removed, columns, order, settings, count: project.length + changed.length + added.length + removed.length + columns.added.length + columns.removed.length + (order ? 1 : 0) + (settings ? 1 : 0) };
 }
