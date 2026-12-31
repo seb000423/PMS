@@ -1,4 +1,4 @@
-import { h, api, shell, failed, pct, tag, num, dday, tidy, scrollList, setEveryone, person } from './common.js';
+import { h, api, shell, failed, pct, tag, num, dday, tidy, scrollList, setEveryone, person, risks, meter, label } from './common.js';
 import { openUpload } from './upload.js';
 import { showTask, showTasks } from './calendar.js';
 
@@ -10,14 +10,14 @@ async function load() { try {
   const { projects, everyone } = await api('GET', '/api/projects');
   setEveryone(everyone);
   projects.forEach(tidy);
-  projects.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.daysLeft - b.daysLeft);
+  projects.sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || risks(b).days - risks(a).days || b.slip - a.slip || risks(a).gap - risks(b).gap || a.daysLeft - b.daysLeft);
   render(projects);
 } catch (e) { failed(main, e); } }
 
 function render(all) {
   const add = () => openUpload({ onDone: ({ id }) => { location.href = `/projects/${id}`; } });
   const board = h('section', { class: 'projects', 'aria-label': '프로젝트 목록' });
-  const kpis = h('div', { class: 'kpis compact' });
+  const kpis = h('div', { class: 'people', role: 'group', 'aria-label': '상태' });
   main.replaceChildren(
     h('div', { class: 'top' },
       h('div', {}, h('h1', {}, '전체 현황'), h('p', { class: 'sub' }, all.length ? `프로젝트 ${all.length}개` : '등록된 프로젝트 없음')),
@@ -29,51 +29,39 @@ function render(all) {
       h('p', {}, '엑셀 양식 작성 후 새 프로젝트로 등록')));
     return;
   }
-  main.append(h('div', { class: 'stack' }, kpis, board, attention(all)));
+  main.append(h('div', { class: 'stack' }, attention(all), kpis, board));
   draw();
 
   function draw() {
     const n = (s) => all.filter((p) => p.status === s).length;
-    const share = (v) => `비중 ${pct(v / all.length)}`;
-    const card = (key, name, count, note) => h('button', { class: 'kpi', 'aria-pressed': String(filter === key), onclick: () => { filter = filter === key ? null : key; draw(); } },
-      h('span', { class: 'label' }, name), h('span', { class: 'num' }, String(count), h('small', {}, '개')), h('span', { class: 'note' }, note));
-    kpis.replaceChildren(
-      card(null, '전체', all.length, `평균 진행률 ${pct(all.reduce((a, p) => a + p.actual, 0) / all.length)}`),
-      card('지연', '지연', n('지연'), share(n('지연'))),
-      card('주의', '주의', n('주의'), share(n('주의'))),
-      card('진행', '정상 · 시작 전', n('정상') + n('시작 전'), `시작 전 ${n('시작 전')}개`),
-      card('완료', '완료', n('완료'), share(n('완료'))));
+    const pick = (key, name, count) => (key === null || count > 0) && h('button', { 'aria-pressed': String(filter === key), onclick: () => { filter = key; draw(); } }, name, h('span', {}, String(count)));
+    kpis.replaceChildren(...[pick(null, '전체', all.length), pick('지연', '지연', n('지연')), pick('주의', '주의', n('주의')), pick('진행', '정상 · 시작 전', n('정상') + n('시작 전')), pick('완료', '완료', n('완료'))].filter(Boolean));
     const list = all.filter((p) => (!filter || p.status === filter || (filter === '진행' && ['정상', '시작 전'].includes(p.status))) && p.name.toLowerCase().includes(query));
     board.replaceChildren(...(list.length ? list.map(projectCard) : [h('p', { class: 'card empty' }, '검색 결과 없음')]));
   }
 }
 
-function badge(text) { return h('span', { class: 'badge' }, text); }
-function due(n) { return n < 0 ? badge(dday(n)) : dday(n); }
+/** 카드 한 장에 이유 한 줄, 진행 막대 하나, 마감만 둔다. 나머지는 눌러서 본다. */
 function projectCard(p) {
-  const c = p.counts, now = p.phases.find((f) => f.progress < 1 && f.start);
-  const parts = [['완료', 'done', c['완료']], ['진행 중', 'run', c['진행 중']], ['지연', 'late', c['지연']], ['예정', 'todo', c['예정']], ['확인 필요', 'warn', c['입력 확인'] + c['일정 없음']]].filter(([, k, n]) => n || (k !== 'warn' && k !== 'late'));
-  const days = num(p.deadline) - num(p.start) + 1, passed = Math.min(days, Math.max(0, num(p.today) - num(p.start) + 1));
-  const cell = (name, ...value) => h('div', {}, h('dt', {}, name), h('dd', {}, value));
-  const note = p.reasons.length ? p.reasons.join(' · ') : p.status === '완료' ? '전체 작업 완료' : now ? `${now.name} 단계` : '일정 없음';
+  const r = risks(p), over = r.late.filter((t) => t.overdue).length, now = p.phases.find((f) => f.progress < 1 && f.start), done = p.status === '완료';
+  const why = [over && `지연 ${over}건, 최대 ${r.days}일`, p.slip > 0 && !done && `마감 ${p.slip}일 초과 예상`, !over && r.late.length && `시작 늦음 ${r.late.length}건`].filter(Boolean).join(' · ')
+    || (done ? '전체 작업 완료' : p.reasons.length ? p.reasons.join(' · ') : now ? `${now.name} 단계` : '일정 없음');
+  const more = (name, list) => list.length > 0 && h('button', { onclick: () => showTasks(`${p.name} · ${name}`, list, (t) => t.phase, (t) => showTask(t, p, { link: true, onDone: load })) }, `${name} ${list.length}건`);
   return h('article', { class: 'card project' },
-    h('div', { class: 'title' }, h('h2', {}, h('a', { href: `/projects/${p.id}` }, p.name)), tag(p.status),
-      h('svg', { class: 'arrow', viewBox: '0 0 20 20', width: 18, height: 18, 'aria-hidden': 'true' }, h('path', { d: 'M4 10h12M11 5l5 5-5 5', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))),
-    h('p', { class: 'muted small' }, note),
-    h('p', { class: 'big' }, h('strong', {}, pct(p.actual)), h('span', { class: 'muted' }, `계획 ${pct(p.plan)}`)),
-    h('div', { class: 'stackbar', role: 'img', 'aria-label': parts.map(([n, , v]) => `${n} ${v}건`).join(', ') }, parts.filter(([, , n]) => n).map(([, k, n]) => h('i', { class: k, style: { flex: `${n} 0 0` } }))),
-    h('div', { class: 'key' }, parts.map(([n, k, v]) => h('button', { disabled: !v, 'aria-label': `${p.name} ${n} 작업 ${v}건 보기`, onclick: () => showTasks(`${p.name} · ${n}`, p.tasks.filter((t) => (n === '확인 필요' ? ['입력 확인', '일정 없음'].includes(t.state) : t.state === n)), (t) => t.phase, (t) => showTask(t, p, { link: true, onDone: load })) }, h('i', { class: k }), `${n} ${v}`))),
-    h('dl', { class: 'facts' },
-      cell('기간', h('span', { class: 'range' }, h('span', {}, `${p.start} ~`), ' ', h('span', {}, p.deadline))), cell('완료 예정일', p.expectedEnd ?? '-', p.slip > 0 && p.status !== '완료' && badge(`+${p.slip}일`)),
-      cell('기간 경과', pct(passed / days)), cell('마감', p.status === '완료' ? '완료' : due(p.daysLeft))));
+    h('div', { class: 'title' }, h('h2', {}, h('a', { href: `/projects/${p.id}` }, p.name)), tag(p.status), h('span', { class: 'when' }, done ? '완료' : `마감 ${dday(p.daysLeft)}`)),
+    h('p', { class: 'why' }, why),
+    h('div', { class: 'pace' }, h('b', {}, pct(p.actual)), meter(p.actual, p.plan || undefined), h('span', { class: 'muted small' }, `계획 ${pct(p.plan)}`)),
+    h('div', { class: 'more' }, more('승인 대기', r.waiting), more('담당자 미지정', r.nobody)));
 }
 
+/** 지연, 승인 대기, 7일 안에 끝나는 작업을 급한 순서로 한 목록에 모은다. 한 작업은 한 번만 나온다. */
 function attention(all) {
-  const tasks = all.flatMap((p) => p.tasks.map((t) => ({ ...t, p, left: num(t.end) - num(p.today) })));
-  const box = (title, list, side, none) => h('section', { class: 'card taskbox' }, h('header', {}, h('h2', {}, title), h('span', { class: 'muted' }, `${list.length}건`)),
-    list.length ? scrollList('ul', { class: 'list', tabindex: list.length > 5 ? 0 : null, 'aria-label': title }, list.map((t) => h('li', {}, h('div', { class: 'r' }, h('span', { class: 'who-what' }, person(t.assignee), h('button', { class: 'name one', title: t.name, onclick: () => showTask(t, t.p, { link: true, onDone: load }) }, t.name)), h('span', {}, side(t))), h('div', { class: 'muted small one' }, [t.p.name, t.phase].filter(Boolean).join(' · '))))) : h('p', { class: 'empty' }, none));
-  return h('div', { class: 'three' },
-    box('지연 작업', tasks.filter((t) => t.state === '지연').sort((a, b) => b.overdue - a.overdue || b.late - a.late), (t) => badge(t.overdue ? `${t.late}일 지남` : '시작 지연'), '지연 작업 없음'),
-    box('승인 대기', tasks.filter((t) => t.input === '승인 요청' && t.state !== '완료').sort((a, b) => (a.left || 1e6) - (b.left || 1e6)), (t) => due(t.left), '승인 대기 없음'),
-    box('마감 임박', tasks.filter((t) => t.progress < 1 && t.left >= 0 && t.left <= 7).sort((a, b) => a.left - b.left), (t) => due(t.left), '마감 임박 없음'));
+  const list = all.flatMap((p) => p.tasks.map((t) => ({ ...t, p, left: t.end ? num(t.end) - num(p.today) : 1e6 })))
+    .filter((t) => t.state !== '완료' && (t.state === '지연' || ['승인 요청', '반려'].includes(t.input) || (t.left >= 0 && t.left <= 7)))
+    .sort((a, b) => a.left - b.left);
+  return h('section', { class: 'card first' }, h('header', {}, h('h2', {}, '먼저 볼 작업'), h('span', { class: 'muted' }, `${list.length}건`)),
+    list.length ? scrollList('ul', { class: 'list', tabindex: list.length > 5 ? 0 : null, 'aria-label': '먼저 볼 작업' }, list.map((t) => h('li', {},
+      h('span', { class: 'who-what' }, person(t.assignee), h('button', { class: 'name one', title: t.name, onclick: () => showTask(t, t.p, { link: true, onDone: load }) }, t.name)),
+      h('span', { class: 'muted one' }, [t.p.name, t.phase].filter(Boolean).join(' · ')), h('span', { class: 'st' }, label(t) === '진행 중' ? '진행 중' : ['승인 요청', '반려'].includes(t.input) ? t.input : t.overdue ? '지연' : t.state === '지연' ? '시작 늦음' : t.state),
+      h('b', { class: t.left < 0 ? 'bad' : '' }, dday(t.left > 1e5 ? NaN : t.left))))) : h('p', { class: 'empty' }, '먼저 볼 작업 없음'));
 }

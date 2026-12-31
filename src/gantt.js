@@ -102,8 +102,10 @@ export function readGantt(buffer, { blank = false } = {}) {
     };
     if (!task.duration) warnings.push(`${r}행 "${task.name}"의 작업기간이 비어 있어 일정에 넣지 못했습니다.`);
     else if (!task.autoStart && !task.start) warnings.push(`${r}행 "${task.name}"의 시작일이 날짜가 아니어서 일정에 넣지 못했습니다.`);
+    if (task.start && task.end && task.end < task.start) warnings.push(`${r}행 "${task.name}"의 종료일이 시작일보다 빠릅니다.`);
     rows.push(task);
   }
+  if (deadline < start) warnings.push('마감일이 시작일보다 빠릅니다.');
   // 제목 없이 추가한 열은 무엇인지 알 수 없어 알려만 준다.
   for (let col = 1; col < dates; col++) {
     if (g.rows.get(head.row).has(col)) continue;
