@@ -33,11 +33,14 @@ function render(all) {
 function openList(title, list) { showTasks(title, list, (t) => t.p.name, (t) => showTask(t, t.p, { link: true, onDone: load })); }
 function over(p) { return p.status !== '완료' && p.slip > 0; }
 
+/** 맨 위: 마감을 지킬 수 있는지 한 줄로 말하고, 옆에 처리할 작업 수를 크게 둔다. */
 function summary(all, open) {
-  const late = all.filter(over), cell = (label, n, unit, cls, onclick) => h(onclick ? 'button' : 'div', { class: 'kpi', disabled: onclick && !n ? true : null, onclick }, h('span', { class: 'label' }, label), h('span', { class: `num ${n ? cls : 'zero'}` }, n, h('small', {}, unit)));
-  return h('section', { class: 'kpis sum', 'aria-label': '전체 요약' },
-    cell('프로젝트', all.length, '개', ''), cell('마감 초과 예상', late.length, '개', 'bad'),
-    LISTS.map(([k, of, cls]) => { const list = open.filter(of); return cell(k === '지연' ? '지연 작업' : k, list.length, '건', cls, () => openList(k, list)); }));
+  const live = all.filter((p) => p.status !== '완료'), late = live.filter(over).sort((a, b) => b.slip - a.slip);
+  const say = !live.length ? ['모든 프로젝트 완료'] : late.length ? [h('b', {}, `${live.length}개 중 ${late.length}개`), ' 마감 초과 예상'] : [h('b', {}, `${live.length}개 모두`), ' 마감 안에 완료 예상'];
+  return h('section', { class: 'brief', 'aria-label': '전체 요약' },
+    h('div', { class: `brief-main ${late.length ? 'is-late' : ''}` }, h('p', {}, say),
+      h('ul', {}, late.slice(0, 3).map((p) => h('li', {}, h('a', { href: `/projects/${p.id}` }, p.name), h('b', {}, `+${p.slip}일`))), late.length > 3 && h('li', {}, `외 ${late.length - 3}개`))),
+    LISTS.map(([k, of, cls]) => { const list = open.filter(of); return h('button', { class: `brief-n ${list.length ? cls : 'none'}`, disabled: !list.length, onclick: () => openList(k, list) }, h('b', {}, String(list.length)), h('span', {}, k)); }));
 }
 
 /** 한 줄이 프로젝트 하나. 단계는 칸 네 개로, 칸이 찬 만큼 진행된 것이다. */
@@ -77,10 +80,10 @@ function crew(all) {
   const show = (t) => showTask(t, t.p, { link: true, onDone: load }), late = (x) => x.t.state === '지연' && x.b < num(x.t.p.today);
   const on = (d) => tasks.filter((x) => (x.a <= d && x.b >= d) || (d === today && late(x)));
   const title = h('h2', { 'aria-live': 'polite' }), body = h('div', {}), seg = h('div', { class: 'seg', role: 'group', 'aria-label': '보기 방식' });
-  const key = h('div', { class: 'key' }, [['done', '완료'], ['run', '진행 중'], ['late', '지연'], ['todo', '예정']].map(([c, t]) => h('span', {}, h('i', { class: `ev-key ${c}` }), t)));
+  const key = h('div', { class: 'key' }, [['done', '완료'], ['run', '진행 중'], ['late', '지연'], ['todo', '예정']].map(([c, t]) => h('span', {}, h('i', { class: `sq ${c}` }), t)));
   const go = (day, view = work.view) => { work.day = day; work.view = view; draw(); };
   const order = (list) => { const names = [...new Set(list.map((x) => x.t.assignee ?? ''))], n = (who) => list.filter((x) => (x.t.assignee ?? '') === who); return names.sort((a, b) => !a - !b || n(b).filter((x) => x.t.state === '지연').length - n(a).filter((x) => x.t.state === '지연').length || n(b).length - n(a).length || a.localeCompare(b)).map((who) => [who, n(who)]); };
-  const head = (d) => h('button', { class: `wd ${off.has(d) || dow(d) % 6 === 0 ? 'rest' : ''} ${d === today ? 'today' : ''}`, 'aria-pressed': String(work.view === 'day' && d === work.day), title: off.get(d), 'aria-label': `${md(d)} 작업 ${on(d).length}건`, onclick: () => go(d, 'day') }, h('span', {}, '일월화수목금토'[dow(d)]), h('b', {}, String(new Date(d * 864e5).getUTCDate())), h('em', {}, on(d).length ? `${on(d).length}건` : ''));
+  const head = (d) => h('button', { class: `wd ${off.has(d) || dow(d) % 6 === 0 ? 'rest' : ''} ${d === today ? 'today' : ''}`, 'aria-pressed': String(work.view === 'day' && d === work.day), title: off.get(d), 'aria-label': `${md(d)} 작업 ${on(d).length}건`, onclick: () => go(d, 'day') }, h('span', {}, '일월화수목금토'[dow(d)]), h('b', {}, String(new Date(d * 864e5).getUTCDate())), h('em', {}, (off.has(d) && (off.get(d) || '휴일')) || (on(d).length ? `${on(d).length}건` : '')));
 
   function draw() {
     const mon = work.day - (dow(work.day) + 6) % 7, week = Array.from({ length: 7 }, (_, i) => mon + i);
@@ -96,23 +99,28 @@ function crew(all) {
     return h('div', { class: 'dv' }, h('div', { class: 'dv-row head' }, ['담당자', '작업', '프로젝트', '기간', '진행률', '상태'].map((x) => h('span', {}, x))),
       order(list).map(([who, mine]) => h('div', { class: 'dv-who' }, h('div', { class: 'dv-name' }, person(who)), h('div', {}, mine.sort((x, y) => rank(x) - rank(y) || x.b - y.b).map((x) => { const [text, cls] = note(x); return h('button', { class: `dv-row ${x.done ? 'fin' : ''}`, onclick: () => show(x.t) }, h('b', { title: x.t.name }, x.t.name), h('span', { class: 'muted' }, [x.t.p.name, x.t.phase].filter(Boolean).join(' · ')), h('span', { class: 'muted when' }, `${x.t.start.slice(5)} ~ ${x.t.end.slice(5)}`), h('span', { class: 'prog' }, meter(x.t.progress), pct(x.t.progress)), h('em', { class: cls }, text)); })))));
   }
+  /** 위 프로젝트 표와 같은 모양: 작업 이름과 진행률을 쓰고 그 아래에 진한 진행 막대를 둔다. */
   function weekView(mon, week) {
     const end = mon + 6, here = today >= mon && today <= end, old = here ? tasks.filter((x) => late(x) && x.b < mon) : [];
-    const list = tasks.filter((x) => x.a <= end && x.b >= mon), cols = { 'grid-template-columns': `112px ${old.length ? '210px ' : ''}repeat(5, minmax(0, 1fr)) 44px 44px` }, c0 = old.length ? 3 : 2;
-    const bar = (x, col, row) => h('button', { class: `ev ${barClass(x.t.state)} ${col === 2 && c0 === 3 ? '' : `${x.a < mon ? 'more-l' : ''} ${x.b > end ? 'more-r' : ''}`}`, title: `${x.t.name} · ${x.t.p.name} · ${x.t.start} ~ ${x.t.end} · ${x.t.state} ${pct(x.t.progress)}`, style: { 'grid-column': typeof col === 'number' ? String(col) : col, 'grid-row': row }, onclick: () => show(x.t) }, h('span', { class: 'what' }, x.t.name), h('small', {}, x.t.p.name));
+    const list = tasks.filter((x) => x.a <= end && x.b >= mon);
+    // 주말에만 걸친 작업이 있을 때만 주말 칸을 연다.
+    const days = list.some((x) => x.a >= mon + 5 || (x.b >= mon + 5 && x.a > mon + 4)) || today >= mon + 5 && here ? week : week.slice(0, 5), c0 = old.length ? 3 : 2;
+    const cols = { 'grid-template-columns': `112px ${old.length ? '230px ' : ''}repeat(${days.length}, minmax(0, 1fr))` };
+    const bar = (x, col, row, note) => h('button', { class: `tk ${barClass(x.t.state)}`, title: `${x.t.name} · ${x.t.p.name} · ${x.t.start} ~ ${x.t.end} · ${x.t.state} ${pct(x.t.progress)}`, style: { 'grid-column': col, 'grid-row': row }, onclick: () => show(x.t) },
+      h('span', {}, h('b', {}, x.t.name), h('em', {}, note ?? (x.done ? '완료' : x.t.state === '예정' ? '' : pct(x.t.progress))), h('small', {}, x.t.p.name)), h('i', {}, h('u', { style: { width: pct(x.t.progress) } })));
     const line = ([who, mine]) => {
-      const ends = [], cap = who ? 5 : 3, before = mine.filter((x) => x.b < mon), now = mine.filter((x) => x.b >= mon).sort((x, y) => (y.t.state === '지연') - (x.t.state === '지연') || x.a - y.a || y.b - x.b);
+      const ends = [], cap = who ? 5 : 3, before = mine.filter((x) => x.b < mon), now = mine.filter((x) => x.b >= mon).sort((x, y) => (y.t.state === '지연') - (x.t.state === '지연') || x.done - y.done || x.a - y.a || y.b - x.b);
       const put = now.map((x) => { let i = ends.findIndex((l) => l.every(([a, b]) => x.a > b || x.b < a)); if (i < 0) i = ends.push([]) - 1; ends[i].push([x.a, x.b]); return { x, i }; });
       const rows = Math.max(1, Math.min(cap, Math.max(ends.length, before.length))), rest = put.filter((q) => q.i >= rows).length + Math.max(0, before.length - rows);
-      return h('div', { class: 'wk-line', style: { ...cols, 'grid-template-rows': `${rows > 1 ? 8 : 13}px repeat(${rows}, 30px) ${rest ? 26 : rows > 1 ? 8 : 13}px` } },
-        week.map((d, i) => h('i', { class: `wcell ${dow(d) % 6 === 0 || off.has(d) ? 'rest' : ''} ${d === today ? 'today' : ''}`, style: { 'grid-column': i + c0 } })),
+      return h('div', { class: 'wk-line', style: { ...cols, 'grid-template-rows': `8px repeat(${rows}, 47px) ${rest ? 28 : 8}px` } },
+        days.map((d, i) => h('i', { class: `wcell ${dow(d) % 6 === 0 || off.has(d) ? 'rest' : ''} ${d === today ? 'today' : ''}`, style: { 'grid-column': String(i + c0) } })),
         h('div', { class: 'wname' }, person(who), h('span', { class: 'muted small' }, `${mine.length}건`)),
-        before.slice(0, rows).map((x, i) => bar(x, 2, i + 2)),
-        put.filter((q) => q.i < rows).map(({ x, i }) => bar(x, `${Math.max(x.a, mon) - mon + c0} / ${Math.min(x.b, end) - mon + c0 + 1}`, i + 2)),
+        before.slice(0, rows).map((x, i) => bar(x, '2', i + 2, `${num(x.t.p.today) - x.b}일 지남`)),
+        put.filter((q) => q.i < rows).map(({ x, i }) => bar(x, `${Math.max(x.a, mon) - mon + c0} / ${Math.min(x.b, mon + days.length - 1) - mon + c0 + 1}`, i + 2)),
         rest > 0 && h('button', { class: 'ev-more', style: { 'grid-column': `${c0} / span 2`, 'grid-row': rows + 2 }, onclick: () => openList(`${who || '담당자 미지정'} · ${md(mon)} ~ ${md(end)}`, mine.map((x) => x.t)) }, `외 ${rest}건 더 보기`));
     };
     const rows = order([...new Set([...old, ...list])]);
-    return h('div', { class: 'wk-scroll' }, h('div', { class: 'wk-view' }, h('div', { class: 'wk-head', style: cols }, h('span', {}, '담당자'), old.length > 0 && h('span', {}, '지난주까지 못 끝낸 작업'), week.map(head)), rows.length ? rows.map(line) : h('p', { class: 'empty' }, '이 주에 작업 없음')));
+    return h('div', { class: 'wk-scroll' }, h('div', { class: 'wk-view' }, h('div', { class: 'wk-head', style: cols }, h('span', {}, '담당자'), old.length > 0 && h('span', {}, '지난주까지 못 끝낸 작업'), days.map(head)), rows.length ? rows.map(line) : h('p', { class: 'empty' }, '이 주에 작업 없음')));
   }
   draw();
   const step = (n) => go(work.day + n * (work.view === 'day' ? 1 : 7));
