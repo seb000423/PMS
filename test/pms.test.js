@@ -262,4 +262,14 @@ test('첨부한 산출물은 작업 이름과 순서가 바뀌거나 엑셀을 �
   await put(make(head)); assert.deepEqual([where(p), p.lostFiles.length], [[`${one.name}:요구사항 (최종).pdf`], 0]);
   assert.equal((await call(m1, 'DELETE', `/api/attachments/${done.id}`)).status, 200);
   assert.deepEqual(where(await now()), []);
+  // 담당자 색은 관리자만 바꾸고 모든 화면에 함께 나온다.
+  p = await now(); assert.equal((await call(m1, 'PATCH', path, { version: p.version, edits: { tasks: [{ row: p.tasks[1].row, assignee: '홍길동' }] } })).status, 200);
+  const crew = (await call(admin, 'GET', '/api/people')).data.people, who = crew.find((x) => x.name === '홍길동');
+  assert.equal((await call(m1, 'PUT', `/api/people/${who.id}`, { color: '#1f6f43' })).status, 403);
+  assert.equal((await call(admin, 'PUT', `/api/people/${who.id}`, { color: 'red' })).status, 400);
+  assert.equal((await call(admin, 'PUT', `/api/people/${who.id}`, { color: '#1f6f43' })).status, 200);
+  assert.deepEqual((await now()).colors, { [who.name]: '#1f6f43' });
+  assert.deepEqual((await call(m1, 'GET', '/api/projects')).data.colors, { [who.name]: '#1f6f43' });
+  assert.equal((await call(admin, 'PUT', `/api/people/${who.id}`, { color: null })).status, 200);
+  assert.deepEqual((await now()).colors, {});
 });

@@ -53,6 +53,8 @@ function moved(before, after, edits) {
   const old = new Map(keyed(before.tasks));
   return keyed(after.tasks).filter(([k, t]) => { const o = old.get(k); return o && !touched.has(o.row) && (o.start !== t.start || o.end !== t.end); }).length;
 }
+/** 담당자 이름표로 고를 수 있는 색. 흰 글자가 읽히는 진한 색만 둔다. public/js/common.js의 PEOPLE과 같다. */
+const COLORS = ['#4f46a5', '#0f6b6b', '#a8326a', '#7a5214', '#2f5597', '#7b3a96', '#4b661c', '#a0431f', '#005f80', '#1f6f43', '#2a6fb0', '#454b5a'];
 const brief = (r) => ({ name: r.name, start: r.start, deadline: r.deadline, expectedEnd: r.expectedEnd, status: r.status, actual: r.actual, tasks: r.tasks.length, phases: r.phases.map((p) => p.name) });
 
 /** setupCode: 첫 관리자를 만들 때 필요한 코드. null이면 코드 없이 만들 수 있다(내 PC 전용) */
@@ -70,11 +72,14 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
 
   /** 담당자를 처음 등장한 순서로 적어 둔다. 사람이 늘어도 이름표 색이 바뀌지 않게 하는 데 쓴다. */
   const everyone = async (models) => {
-    const list = async () => (await db.all('SELECT name FROM people ORDER BY id')).map((x) => x.name);
-    const known = await list(), names = [...new Set(models.flatMap((m) => m.rows.map((r) => r.assignee).filter(Boolean)))].filter((n) => !known.includes(n));
+    const list = () => db.all('SELECT id, name, color FROM people ORDER BY id');
+    let known = await list(); const names = [...new Set(models.flatMap((m) => m.rows.map((r) => r.assignee).filter(Boolean)))].filter((n) => !known.some((x) => x.name === n));
     for (const n of names) await db.all('INSERT INTO people (name) VALUES ($1) ON CONFLICT DO NOTHING', n);
-    return names.length ? list() : known;
+    if (names.length) known = await list();
+    return { everyone: known.map((x) => x.name), colors: Object.fromEntries(known.filter((x) => x.color).map((x) => [x.name, x.color])), ids: known };
   };
+
+  const people = async (models) => { const { ids, ...r } = await everyone(models); return r; };
 
   /** 작업마다 첨부 파일을 붙인다. 엑셀에서 작업이 사라진 파일은 지우지 않고 lostFiles로 따로 알려준다. */
   const withFiles = (r, files) => {
@@ -131,7 +136,7 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
       const day = now();
       const rows = (await db.all('SELECT p.id, p.model, p.upload_id, u.at, u.user_name FROM projects p JOIN uploads u ON u.id = p.upload_id ORDER BY p.id')).map((p) => ({ ...p, model: JSON.parse(p.model) }));
       const files = Map.groupBy(await db.all(`${FILES} ORDER BY id`), (f) => f.project_id);
-      return send(200, { everyone: await everyone(rows.map((p) => p.model)), projects: rows.map((p) => { const { curve, ...r } = withFiles(compute(p.model, day), files.get(p.id) ?? []); return { id: p.id, version: p.upload_id, updatedAt: p.at, updatedBy: p.user_name, ...r }; }) });
+      return send(200, { ...await people(rows.map((p) => p.model)), projects: rows.map((p) => { const { curve, ...r } = withFiles(compute(p.model, day), files.get(p.id) ?? []); return { id: p.id, version: p.upload_id, updatedAt: p.at, updatedBy: p.user_name, ...r }; }) });
     }],
     ['POST', '/api/projects', async ({ req, query, user }) => {
       const up = await upload(req);
@@ -152,7 +157,7 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
       const p = await project(id);
       const uploads = (await db.all('SELECT id, filename, user_name AS "user", at, changes, web FROM uploads WHERE project_id = $1 ORDER BY id DESC LIMIT 100', p.id))
         .map((u) => ({ ...u, changes: u.changes ? JSON.parse(u.changes) : null }));
-      return send(200, { id: p.id, version: p.upload_id, uploads, everyone: await everyone([p.model]), ...withFiles(compute(p.model, now()), await db.all(`${FILES} AND project_id = $1 ORDER BY id`, p.id)) });
+      return send(200, { id: p.id, version: p.upload_id, uploads, ...await people([p.model]), ...withFiles(compute(p.model, now()), await db.all(`${FILES} AND project_id = $1 ORDER BY id`, p.id)) });
     }],
     ['PUT', '/api/projects/:id/file', async ({ req, query, id, user }) => {
       const up = await upload(req);
@@ -295,6 +300,17 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
       await db.all('DELETE FROM sessions WHERE user_id = $1', user.id);
       return send(200, { ok: true }, cookie(await auth.issue(user.id), auth.maxAge));
     }],
+    ['GET', '/api/people', async () => {
+      const models = (await db.all('SELECT model FROM projects')).map((x) => JSON.parse(x.model)), now = new Set(models.flatMap((m) => m.rows.map((r) => r.assignee)));
+      const { ids, everyone: names, colors } = await everyone(models);
+      return send(200, { everyone: names, colors, people: ids.filter((x) => now.has(x.name)) });
+    }, 'admin'],
+    ['PUT', '/api/people/:id', async ({ req, id }) => {
+      const { color } = await json(req);
+      if (color !== null && !COLORS.includes(color)) throw new HttpError(400, '고를 수 없는 색입니다.');
+      if (!(await db.get('UPDATE people SET color = $1 WHERE id = $2 RETURNING id', color, id))) throw new HttpError(404, '담당자를 찾을 수 없습니다.');
+      return send(200, { ok: true });
+    }, 'admin'],
     ['GET', '/api/users', async () => send(200, { users: await db.all('SELECT id, login, name, role FROM users ORDER BY role, name') }), 'admin'],
     ['POST', '/api/users', async ({ req }) => {
       const b = await json(req); const u = await userInput(b);

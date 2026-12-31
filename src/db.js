@@ -22,6 +22,7 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS attachment_parts (
     attachment_id INTEGER NOT NULL REFERENCES attachments(id) ON DELETE CASCADE, n INTEGER NOT NULL, data BYTEA NOT NULL, PRIMARY KEY (attachment_id, n));
   CREATE INDEX IF NOT EXISTS attachments_project ON attachments (project_id);
+  ALTER TABLE people ADD COLUMN IF NOT EXISTS color TEXT;
   CREATE INDEX IF NOT EXISTS uploads_project ON uploads (project_id, id);
 `;
 
