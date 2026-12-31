@@ -45,6 +45,13 @@ async function upload(req) {
   try { filename = decodeURIComponent(req.headers.get('x-filename') ?? '').replace(/[\\/\x00-\x1f]/g, '').slice(0, 150) || filename; } catch { /* 이름을 못 읽으면 기본 이름을 쓴다 */ }
   return { file, filename, model: parseGantt(file) };
 }
+/** 직접 고치지 않았는데 날짜가 바뀌는 작업의 수. 행 번호가 밀리므로 자리와 이름으로 짝을 찾는다. */
+function moved(before, after, edits) {
+  const touched = new Set((edits.tasks ?? []).map((t) => Number(t.row)));
+  const keyed = (tasks) => { const seen = {}; return tasks.map((t) => { const k = JSON.stringify([t.phase, t.group, t.name]); seen[k] = (seen[k] ?? 0) + 1; return [`${k}${seen[k]}`, t]; }); };
+  const old = new Map(keyed(before.tasks));
+  return keyed(after.tasks).filter(([k, t]) => { const o = old.get(k); return o && !touched.has(o.row) && (o.start !== t.start || o.end !== t.end); }).length;
+}
 const brief = (r) => ({ name: r.name, start: r.start, deadline: r.deadline, expectedEnd: r.expectedEnd, status: r.status, actual: r.actual, tasks: r.tasks.length, phases: r.phases.map((p) => p.name) });
 
 /** setupCode: 첫 관리자를 만들 때 필요한 코드. null이면 코드 없이 만들 수 있다(내 PC 전용) */
@@ -141,7 +148,7 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
       return send(200, { ok: true });
     }],
     ['PATCH', '/api/projects/:id', async ({ req, id, user }) => {
-      const { version, edits } = await json(req, 200000);
+      const { version, edits, preview } = await json(req, 200000);
       if (!edits || typeof edits !== 'object') throw new HttpError(400, '요청 형식이 올바르지 않습니다.');
       const conflict = () => new HttpError(409, '그사이 다른 사람이 먼저 고쳤습니다. 새로고침해 최신 내용을 확인한 뒤 다시 고쳐 주세요.');
       const p = await project(id);
@@ -150,6 +157,7 @@ export async function createApp({ url, dir, setupCode = null, secureCookie = fal
       if (!cur) throw conflict();
       const file = editGantt(cur.file, edits), model = parseGantt(file);
       if (diff(p.model, model).count === 0) return send(200, { ok: true, changed: false });
+      if (preview) { const a = compute(p.model, now()), b = compute(model, now()); return send(200, { changed: true, before: brief(a), after: brief(b), moved: moved(a, b, edits) }); }
       if (file.length > MAX_FILE) throw new HttpError(413, '파일이 너무 커져 저장하지 못했습니다.');
       // 같은 사람이 이어서 고친 것은 이력 한 줄로 모은다. 파일이 고칠 때마다 쌓이는 것도 막는다.
       const last = cur.web && cur.changes && cur.user_name === user.name && Date.now() - cur.at < 10 * 60 * 1000

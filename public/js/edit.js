@@ -33,6 +33,24 @@ async function save(p, edits, onDone, done = '저장했습니다.') {
   const undo = async () => { try { await api('POST', `/api/projects/${p.id}/restore`, { version: r.version, undo: true }); await onDone(); toast('되돌렸습니다.'); } catch (e) { toast(e.message); } };
   toast(!r.changed ? '바뀐 내용이 없습니다.' : end ? `${done} 완료 예정일이 ${r.before.expectedEnd ?? '없음'}에서 ${r.after.expectedEnd ?? '없음'}(으)로 바뀌었습니다.` : done, r.changed && '되돌리기', undo);
 }
+/** 다른 작업의 날짜까지 바뀌면 저장하기 전에 한 번 알린다. 같은 내용으로 다시 누르면 저장한다. */
+function guarded(p, onDone) {
+  const el = h('p', { class: 'notice', role: 'alert', hidden: true }); let seen = '';
+  return { el, async save(edits, ok, done) {
+    const now = JSON.stringify([p().id, edits]);
+    if (seen !== now) {
+      const r = await api('PATCH', `/api/projects/${p().id}`, { version: p().version, edits, preview: true });
+      if (r.changed && r.moved) {
+        const [a, b] = [r.before.expectedEnd ?? '없음', r.after.expectedEnd ?? '없음'], late = r.after.expectedEnd > r.after.deadline;
+        el.replaceChildren(`다른 작업 ${r.moved}건의 날짜가 바뀝니다. `, a === b ? `완료 예정일은 ${a} 그대로입니다.` : `완료 예정일은 ${a}에서 ${b}(으)로 바뀝니다.`, late ? h('span', { class: 'error' }, ` 마감일 ${r.after.deadline}을 넘깁니다.`) : '');
+        el.hidden = false; seen = now; ok.textContent = '그대로 저장'; el.scrollIntoView({ block: 'nearest' });
+        el.closest('form').addEventListener('input', () => { el.hidden = true; seen = ''; ok.textContent = '저장'; }, { once: true });
+        return false;
+      }
+    }
+    return save(p(), edits, onDone, done);
+  } };
+}
 /** 창 안의 폼과 저장 버튼 */
 function shellForm(title, build) {
   dialog(title, (box, close) => {
@@ -128,8 +146,10 @@ function taskFields(p, t) {
 function placeField(p, t) {
   const phases = p.phases.filter((f) => f.row), at = t && phases.findLast((f) => f.row < t.row), group = t?.group && at?.groups.findLast((g) => g.row < t.row);
   const first = at ? `${at.row}${group ? `/${group.row}` : ''}` : t ? '' : undefined;
+  // 새 작업은 지금 하고 있는 단계를 먼저 고른다. 앞 단계에 넣으면 뒤 일정이 모두 밀린다.
+  const current = phases.find((f) => p.today <= f.end && f.progress < 1) ?? phases.at(-1);
   const list = [...(first === '' ? [['', '단계 없음']] : []), ...phases.flatMap((f) => [[`${f.row}`, f.name], ...f.groups.map((g) => [`${f.row}/${g.row}`, `${f.name} > ${g.name}`]), [`${f.row}/new`, `${f.name} > 새 기능 그룹`]]), ['new', '새 단계 만들기']];
-  const where = h('select', {}, options(list, first)), fresh = input('', { maxlength: 100 }), named = h('label', { hidden: true }, h('span', {}, '이름'), fresh);
+  const where = h('select', {}, options(list, first ?? `${current?.row ?? 'new'}`)), fresh = input('', { maxlength: 100 }), named = h('label', { hidden: true }, h('span', {}, '이름'), fresh);
   where.addEventListener('change', () => { const on = where.value.endsWith('new'); named.hidden = !on; fresh.required = on; named.firstChild.textContent = where.value === 'new' ? '새 단계 이름' : '새 기능 그룹 이름'; if (on) fresh.focus(); });
   return {
     el: h('div', { class: 'stack' }, label('단계', where), named),
@@ -146,19 +166,20 @@ function placeField(p, t) {
 }
 
 export function editTask({ p, t, onDone }) {
-  shellForm('작업 편집', () => {
-    const form = taskFields(p, t), place = placeField(p, t);
+  shellForm('작업 편집', ({ ok }) => {
+    const guard = guarded(() => p, onDone), form = taskFields(p, t), place = placeField(p, t);
     return {
-      body: [h('p', { class: 'muted small' }, p.name), place.el, form.body],
-      submit: () => { const v = form.values(), to = place.value(); if (to) v.to = to; return Object.keys(v).length ? save(p, { tasks: [{ row: t.row, ...v }] }, onDone) : toast('바뀐 내용이 없습니다.'); },
+      body: [h('p', { class: 'muted small' }, p.name), place.el, form.body, guard.el],
+      submit: () => { const v = form.values(), to = place.value(); if (to) v.to = to; return Object.keys(v).length ? guard.save({ tasks: [{ row: t.row, ...v }] }, ok) : toast('바뀐 내용이 없습니다.'); },
       left: h('button', { class: 'btn danger', type: 'button', onclick: (e) => { e.target.closest('dialog').close(); confirm('작업 삭제', `"${t.name}" 작업을 삭제합니다. 업데이트 이력에서 이전 엑셀은 계속 받을 수 있습니다.`, '삭제', () => save(p, { remove: [t.row] }, onDone)); } }, '삭제'),
     };
   });
 }
 
 export function addTask({ p, all, onDone }) {
-  shellForm('작업 추가', () => {
+  shellForm('작업 추가', ({ ok }) => {
     let now = p ?? all[0], form, place;
+    const guard = guarded(() => now, onDone);
     const area = h('div', { class: 'stack' });
     const draw = () => {
       const kept = form?.keep(); form = taskFields(now); place = placeField(now); if (kept) form.restore(kept);
@@ -166,8 +187,8 @@ export function addTask({ p, all, onDone }) {
       area.replaceChildren(...[pick ? label('프로젝트', pick) : h('p', { class: 'muted small' }, now.name), place.el, ...form.body.flat()].filter(Boolean));
     };
     draw();
-    return { body: area, submit: () => {
-      return save(now, { add: [{ ...form.values(), ...place.value() }] }, onDone, `${now.name} > ${place.text()}에 추가했습니다.`);
+    return { body: [area, guard.el], submit: () => {
+      return guard.save({ add: [{ ...form.values(), ...place.value() }] }, ok, `${now.name} > ${place.text()}에 추가했습니다.`);
     } };
   });
 }

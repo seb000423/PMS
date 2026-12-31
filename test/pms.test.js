@@ -168,6 +168,9 @@ test('로그인, 등록, 업데이트, 권한', async (t) => {
 
   // 웹 편집: 엑셀에 반영되고, 이어서 고친 것은 이력 한 줄로 모이고, 늦은 저장은 막는다.
   const save = (version, edits) => call(member, 'PATCH', path, { version, edits });
+  const look = await call(member, 'PATCH', path, { version: p.version, edits: { add: [{ phase: 14, name: '끼운 작업', duration: 3 }] }, preview: true });
+  assert.ok(look.data.moved > 0 && look.data.after.expectedEnd > look.data.before.expectedEnd);
+  assert.equal((await call(member, 'GET', path)).data.version, p.version, '미리보기는 저장하지 않는다');
   const one = await save(p.version, { tasks: [{ row: 16, status: '완료' }] });
   assert.equal(one.status, 200); assert.equal(one.data.changed, true);
   assert.equal((await save(p.version, { tasks: [{ row: 16, status: '예정' }] })).status, 409);
