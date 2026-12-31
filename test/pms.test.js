@@ -110,6 +110,17 @@ test('작업, 기능 그룹, 단계를 넣고 빼도 수식이 깨지지 않는�
   assert.deepEqual([cut.p.phases[0].name, cut.p.tasks.length], ['설계', 19]); assert.ok(!cut.xml.includes('#REF!'));
 });
 
+test('작업을 다른 단계로 옮기면 적은 값을 그대로 가져간다', () => {
+  const cells = { G15: '완료', G16: '진행 중', L16: 3 }, before = edit({}, cells), t = before.p.tasks.find((x) => x.row === 16);
+  const { model, p, xml } = edit({ tasks: [{ row: 16, to: { phase: 20 }, assignee: '새 사람' }] }, cells), now = p.tasks.find((x) => x.name === t.name && x.phase === '구현');
+  assert.ok(now && !p.tasks.some((x) => x.name === t.name && x.phase === t.phase));
+  assert.deepEqual([now.input, now.duration, now.actual, now.criteria, now.output, now.assignee, now.autoStart], [t.input, t.duration, t.actual, t.criteria, t.output, '새 사람', t.autoStart]);
+  assert.ok(!xml.includes('#REF!'));
+  const d = diff(before.model, model);
+  assert.deepEqual([d.added, d.removed, d.changed.find((c) => c.key === t.name).fields[0]], [[], [], { label: '단계', from: t.phase, to: '구현' }]);
+  assert.equal(edit({ tasks: [{ row: 16, to: { phase: null, newPhase: '교육' } }] }, cells).p.phases.at(-1).name, '교육');
+});
+
 test('잘못된 편집은 이유를 알려준다', () => {
   for (const [e, why] of [[{ tasks: [{ row: 15, name: ' ' }] }, /작업 내용/], [{ tasks: [{ row: 15, duration: 0 }] }, /작업기간/], [{ tasks: [{ row: 14, name: 'x' }] }, /새로고침/], [{ tasks: [{ row: 18, status: '승인 요청' }] }, /승인/], [{ project: { deadline: '2020-01-01' } }, /마감일/], [{ remove: [14, 17, 20, 38, 41] }, /하나는/]])
     assert.throws(() => edit(e), why);
