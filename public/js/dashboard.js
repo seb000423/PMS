@@ -33,14 +33,18 @@ function render(all) {
 function openList(title, list) { showTasks(title, list, (t) => t.p.name, (t) => showTask(t, t.p, { link: true, onDone: load })); }
 function over(p) { return p.status !== '완료' && p.slip > 0; }
 
-/** 맨 위: 마감을 지킬 수 있는지 한 줄로 말하고, 옆에 처리할 작업 수를 크게 둔다. */
+/** 맨 위: 처리할 것 네 가지. 숫자 옆에 무엇인지 두 개까지 바로 적고, 제목을 누르면 전체 목록을 연다. */
 function summary(all, open) {
-  const live = all.filter((p) => p.status !== '완료'), late = live.filter(over).sort((a, b) => b.slip - a.slip);
-  const say = !live.length ? ['모든 프로젝트 완료'] : late.length ? [h('b', {}, `${live.length}개 중 ${late.length}개`), ' 마감 초과 예상'] : [h('b', {}, `${live.length}개 모두`), ' 마감 안에 완료 예상'];
-  return h('section', { class: 'brief', 'aria-label': '전체 요약' },
-    h('div', { class: `brief-main ${late.length ? 'is-late' : ''}` }, h('p', {}, say),
-      h('ul', {}, late.slice(0, 3).map((p) => h('li', {}, h('a', { href: `/projects/${p.id}` }, p.name), h('b', {}, `+${p.slip}일`))), late.length > 3 && h('li', {}, `외 ${late.length - 3}개`))),
-    LISTS.map(([k, of, cls]) => { const list = open.filter(of); return h('button', { class: `brief-n ${list.length ? cls : 'none'}`, disabled: !list.length, onclick: () => openList(k, list) }, h('b', {}, String(list.length)), h('span', {}, k)); }));
+  const late = all.filter(over).sort((a, b) => b.slip - a.slip), size = 2;
+  const box = (title, n, unit, cls, rows, all) => h('section', { class: `sum-box ${n ? cls : 'none'}` },
+    h(all && n ? 'button' : 'div', { class: 'sum-head', onclick: all && n ? all : null }, h('span', {}, title), h('b', {}, String(n), h('small', {}, unit))),
+    n ? h('ul', {}, rows.slice(0, size)) : h('p', { class: 'muted' }, '없음'),
+    n > size && (all ? h('button', { class: 'sum-more', onclick: all }, `외 ${n - size}${unit} 더 보기`) : h('span', { class: 'sum-more' }, `외 ${n - size}${unit}`)));
+  const task = (t, note) => h('li', {}, h('button', { title: `${t.name} · ${t.p.name}`, onclick: () => showTask(t, t.p, { link: true, onDone: load }) }, h('span', {}, t.name), h('em', {}, note)));
+  const note = { 지연: (t) => (t.overdue ? `${t.late}일 지남` : `시작 ${t.late}일 늦음`), '승인 대기': (t) => t.assignee || '미지정', '담당자 미지정': (t) => (t.start ? `${t.start.slice(5)} 시작` : '일정 없음') };
+  return h('div', { class: 'sum', role: 'group', 'aria-label': '확인할 것' },
+    box('마감 초과 예상', late.length, '개', 'bad', late.map((p) => h('li', {}, h('a', { href: `/projects/${p.id}`, title: p.name }, h('span', {}, p.name), h('em', {}, `${p.slip}일 초과`))))),
+    LISTS.map(([k, of, cls]) => { const list = open.filter(of).sort((a, b) => (k === '지연' ? b.late - a.late : (a.start ?? '9').localeCompare(b.start ?? '9'))); return box(k === '지연' ? '지연 작업' : k, list.length, '건', cls, list.map((t) => task(t, note[k](t))), () => openList(k, list)); }));
 }
 
 /** 한 줄이 프로젝트 하나. 단계는 칸 네 개로, 칸이 찬 만큼 진행된 것이다. */
