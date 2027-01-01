@@ -3,7 +3,7 @@ import { calendarCard, showTask } from './calendar.js';
 import { addTask } from './edit.js';
 
 const { main } = await shell({ current: 'calendar' });
-const state = { people: savedView(), month: null, view: 'month', project: '', status: '', who: '', q: '', done: false };
+const state = { people: saved('people-view', 'board', 'week'), month: null, view: saved('calendar-view', 'people', 'month'), project: '', status: '', who: '', q: '', done: false };
 /** 프로젝트를 나누는 색. 지연의 빨강과 완료의 초록은 쓰지 않는다. */
 const COLORS = ['#3b78b5', '#8a5cc0', '#c2731c', '#0f8a86', '#b5487f', '#77812b', '#5b6b8c', '#8c5a3c'];
 await load();
@@ -41,5 +41,5 @@ function render(all) {
     byPerson: () => [...people, ...(tasks.some((t) => !t.assignee) ? [''] : [])] }));
 }
 
-/** 담당자 일정에서 마지막에 고른 보기 방식 */
-function savedView() { try { return localStorage.getItem('people-view') === 'board' ? 'board' : 'week'; } catch { return 'week'; } }
+/** 마지막에 고른 보기 방식 */
+function saved(name, other, first) { try { return localStorage.getItem(name) === other ? other : first; } catch { return first; } }

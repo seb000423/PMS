@@ -52,9 +52,12 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
     const line = (name) => {
       const ends = [], mine = dated.filter((x) => (x.t.assignee || '') === name && x.a <= last && x.b >= first);
       const put = mine.map((x) => { let i = ends.findIndex((e) => e < x.a); if (i < 0) i = ends.length; ends[i] = x.b; return { ...x, i }; });
+      // 지난주 이전에 밀린 작업은 이 주의 칸에 없으므로 이름 옆에 따로 알린다.
+      const before = dated.filter((x) => (x.t.assignee || '') === name && x.t.state === '지연' && x.b < first).map((x) => x.t);
       const rows = Math.max(1, ends.length), all = { 'grid-row': `1 / ${rows + 1}` };
       return h('div', { class: `pline ${mine.length ? '' : 'idle'}`, style: cols }, days.map((d, i) => h('div', { class: `pday ${rest(d) ? 'rest' : ''} ${d === today ? 'today' : ''}`, style: { 'grid-column': i + 2, ...all } })),
-        h('div', { class: 'pname', style: all }, person(name), h('span', { class: 'muted small' }, mine.length ? `${mine.length}건` : '작업 없음')),
+        h('div', { class: 'pname', style: all }, person(name), (mine.length > 0 || !before.length) && h('span', { class: 'muted small' }, mine.length ? `${mine.length}건` : '작업 없음'),
+          before.length > 0 && h('button', { class: 'behind', title: '이전 주에 마감이 지난 작업', onclick: () => showTasks(`${name || '미지정'} 이전 주 지연`, before, sub, open) }, `이전 지연 ${before.length}건`)),
         once(put, first).map((x) => withDates(x, first, last, 2, x.i + 1)));
     };
     body.className = 'cal people-cal by-pj';
@@ -77,6 +80,8 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
     const line = (name) => {
       const mine = dated.filter((x) => (x.t.assignee || '') === name), cells = kinds.map(() => []);
       for (const x of mine) cells[kinds.findIndex(([, is]) => is(x))]?.push(x);
+      // 칸마다 같은 프로젝트끼리 모으고, 이어지는 프로젝트 이름은 한 번만 적는다.
+      for (const [i, list] of cells.entries()) cells[i] = [...Map.groupBy(list, (x) => x.t.p.id).values()].flatMap((g) => g.map((x, n) => ({ ...x, cont: n > 0 })));
       return h('div', { class: 'pline', style: cols }, h('div', { class: 'pname' }, person(name), h('span', { class: 'muted small' }, `${mine.length}건`)),
         cells.map((list, i) => h('div', { class: `pcell ${list.length ? '' : 'none'}`, 'data-label': kinds[i][0] }, list.slice(0, MAX).map((x) => { const el = withDates(x, x.a, x.b, 1, 'auto'); el.style.gridColumn = '1'; return el; }),
           list.length > MAX && h('button', { class: 'ev-more', onclick: () => showTasks(`${name || '미지정'} ${kinds[i][0]}`, list.map((x) => x.t), sub, open) }, `+${list.length - MAX}건`))));
@@ -120,10 +125,11 @@ export function calendarCard({ state, today, start, end, holidays, dues, tasks, 
       }));
   }
   function modes() {
-    const paint = () => { kind.hidden = !weekly(); box.replaceChildren(...pick([['month', '프로젝트 일정'], ['people', '담당자 일정']], state.view ?? 'month', (k) => { state.view = k; })); kind.replaceChildren(...pick([['week', '한 주'], ['board', '할 일 목록']], state.people, (k) => { state.people = k; try { localStorage.setItem('people-view', k); } catch { /* 저장이 막혀 있으면 이번에만 바꾼다 */ } })); };
+    const paint = () => { kind.hidden = !weekly(); box.replaceChildren(...pick([['month', '프로젝트 일정'], ['people', '담당자 일정']], state.view ?? 'month', (k) => { state.view = k; keep('calendar-view', k); })); kind.replaceChildren(...pick([['week', '한 주'], ['board', '할 일 목록']], state.people, (k) => { state.people = k; keep('people-view', k); })); };
+    const keep = (name, v) => { try { localStorage.setItem(name, v); } catch { /* 저장이 막혀 있으면 이번에만 바꾼다 */ } };
     const pick = (list, on, set) => list.map(([k, name]) => h('button', { 'aria-pressed': String(on === k), onclick: () => { set(k); paint(); draw(); } }, name));
     const box = h('div', { class: 'seg', role: 'group', 'aria-label': '보기 방식' }), kind = h('div', { class: 'seg', role: 'group', 'aria-label': '담당자 일정 보기 방식' });
-    paint(); return [kind, box];
+    paint(); return [box, kind];
   }
   draw();
   return h('section', { class: 'card' },
